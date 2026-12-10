@@ -23,7 +23,7 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
 
     def "daily rule and optional deadline survive seeding a revision and reopening the actual model store"() {
         given:
-        input(definition('routine-r1', [rule('daily', DAY_START), rule('no-deadline')]) +
+        input(definition('routine-r1', [rule('daily', DAY_START), rule('no-deadline')], 'QuestDefinitionV2') +
                 definition('legacy', null))
 
         when:
@@ -102,6 +102,28 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
                 'unknown or duplicate RecurrenceRule attribute'
     }
 
+    @Unroll
+    def "versioned root requires a supported recurrence rule before the batch can seed: #attributes"() {
+        given:
+        input(definition('valid-first', null) + "<QuestDefinitionV2 id = \"bad\" ${attributes} />")
+
+        when:
+        seed()
+
+        then:
+        def error = thrown(IllegalStateException)
+        error.cause.message.contains(reason)
+        !persisted('valid-first').exists()
+        !persisted('bad').exists()
+        !new File(directory, 'lifequest-quests.rpc').exists()
+
+        where:
+        attributes                                                 | reason
+        ''                                                         | 'requires at least one recurrence rule'
+        'rules = []'                                               | 'requires at least one recurrence rule'
+        "rules = [${rule('daily', null, DAILY.replace('1', '2'))}]" | 'cadence must be one DAY'
+    }
+
     private static String rulesAttrs(String rules) {
         "id = \"bad\" rules = [${rules}]"
     }
@@ -111,8 +133,8 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
                 (anchor == null ? ' />' : " anchor = ${anchor} />")
     }
 
-    private static String definition(String id, List<String> rules) {
-        "<QuestDefinition id = \"${id}\" title = \"Synthetic routine\" active = true auto = false" +
+    private static String definition(String id, List<String> rules, String tag = 'QuestDefinition') {
+        "<${tag} id = \"${id}\" title = \"Synthetic routine\" active = true auto = false" +
                 (rules == null ? '' : " rules = [${rules.join(', ')}]") + ' />\n'
     }
 
