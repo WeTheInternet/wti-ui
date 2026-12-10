@@ -1,0 +1,147 @@
+package net.wti.quest.model.jre
+
+import net.wti.quest.api.QuestDefinition
+import net.wti.time.api.DurationUnit
+import net.wti.time.api.TimeAnchorKind
+import spock.lang.Specification
+import spock.lang.TempDir
+import spock.lang.Unroll
+import xapi.jre.model.ModelServiceJre
+import xapi.util.api.SuccessHandler
+
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+
+class QuestDefinitionRecurrenceImportSpec extends Specification {
+
+    private static final String DAILY = '<ModelDuration amount = 1 unit = "DAY" />'
+    private static final String DAY_START = '<TimeAnchor kind = "DAILY" hour = 0 minute = 0 />'
+    private static final String LATER = '<TimeAnchor kind = "DAILY" hour = 22 minute = 35 />'
+    private static final String NAMESPACE = 'synthetic-definitions'
+
+    @TempDir File directory
+
+    def "daily rule and optional deadline survive seeding a revision and reopening the actual model store"() {
+        given:
+        input(definition('routine-r1', [rule('daily', DAY_START), rule('no-deadline')]) +
+                definition('legacy', null))
+
+        when:
+        def first = seed()
+        def original = reopen('routine-r1')
+        def legacy = reopen('legacy')
+        def before = persisted('routine-r1').bytes
+
+        then:
+        first == 2
+        !legacy.rules
+        original.rules*.ruleId == ['daily', 'no-deadline']
+        original.rules*.cadence*.amount == [1, 1]
+        original.rules*.cadence*.unit == [DurationUnit.DAY, DurationUnit.DAY]
+        original.rules*.active == [true, true]
+        original.rules*.autoMaterialize == [false, false]
+        original.rules[0].anchor.kind == TimeAnchorKind.DAILY
+        original.rules[0].anchor.hour == 0
+        original.rules[0].anchor.minute == 0
+        original.rules[1].anchor == null
+        original.rules.every {
+            it.parentDefinitionKey.namespace == NAMESPACE && it.parentDefinitionKey.id == 'routine-r1' &&
+                    it.key.namespace == NAMESPACE && it.key.id == it.ruleId &&
+                    it.key.parent.namespace == NAMESPACE && it.key.parent.id == 'routine-r1'
+        }
+
+        when: 'a new revision changes the anchor and the original ID is offered with different bytes'
+        input(definition('routine-r1', [rule('daily', LATER)]) +
+                definition('routine-r2', [rule('daily', LATER)]))
+        def second = seed()
+        def revision = reopen('routine-r2')
+        def retry = seed()
+
+        then:
+        second == 1
+        retry == 0
+        persisted('routine-r1').bytes == before
+        revision.rules*.ruleId == ['daily']
+        revision.rules[0].key.parent.id == 'routine-r2'
+        revision.rules[0].parentDefinitionKey.id == 'routine-r2'
+        revision.rules[0].anchor.hour == 22
+        revision.rules[0].anchor.minute == 35
+        new File(directory, "models/${NAMESPACE}").list().toList() == ['qdef']
+    }
+
+    @Unroll
+    def "invalid recurrence fails before any definition is persisted: #reason"() {
+        given:
+        input(definition('valid-first', [rule('daily')]) + "<QuestDefinition ${attributes} />")
+
+        when:
+        seed()
+
+        then:
+        def error = thrown(IllegalStateException)
+        error.cause instanceof IllegalArgumentException
+        error.cause.message.contains('recurrence.xapi')
+        error.cause.message.contains(reason)
+        !persisted('valid-first').exists()
+        !new File(directory, 'lifequest-quests.rpc').exists()
+
+        where:
+        attributes                                                         | reason
+        'id = "bad" rules = true'                                           | 'rules must be an array'
+        rulesAttrs('<ChildRef />')                                          | 'expected a RecurrenceRule'
+        "rules = [${rule('daily')}]"                                         | 'requires an id'
+        rulesAttrs(rule(' daily '))                                         | 'invalid or duplicate RecurrenceRule ruleId'
+        rulesAttrs(rule('daily') + ', ' + rule('daily'))                     | 'invalid or duplicate RecurrenceRule ruleId'
+        rulesAttrs('<RecurrenceRule ruleId = "daily" />')                    | 'expected a ModelDuration'
+        rulesAttrs(rule('daily', null, DAILY.replace('1', '2')))             | 'cadence must be one DAY'
+        rulesAttrs(rule('daily', DAY_START.replace('DAILY', 'WEEKLY')))      | 'kind must be DAILY'
+        rulesAttrs(rule('daily', DAY_START.replace('hour = 0', 'hour = 24'))) | 'hour must be an integer'
+        rulesAttrs(rule('daily', DAY_START.replace('minute = 0', 'minute = 60'))) | 'minute must be an integer'
+        rulesAttrs(rule('daily', DAY_START.replace('minute = 0', '')))       | 'minute must be an integer'
+        rulesAttrs(rule('daily').replace('ruleId', 'autoMaterialize = true ruleId')) |
+                'unknown or duplicate RecurrenceRule attribute'
+    }
+
+    private static String rulesAttrs(String rules) {
+        "id = \"bad\" rules = [${rules}]"
+    }
+
+    private static String rule(String id, String anchor = null, String cadence = DAILY) {
+        "<RecurrenceRule ruleId = \"${id}\" cadence = ${cadence}" +
+                (anchor == null ? ' />' : " anchor = ${anchor} />")
+    }
+
+    private static String definition(String id, List<String> rules) {
+        "<QuestDefinition id = \"${id}\" title = \"Synthetic routine\" active = true auto = false" +
+                (rules == null ? '' : " rules = [${rules.join(', ')}]") + ' />\n'
+    }
+
+    private void input(String source) {
+        def file = new File(directory, 'source/META-INF/models/qdef/recurrence.xapi')
+        file.parentFile.mkdirs()
+        file.setText(source, 'UTF-8')
+    }
+
+    private int seed() {
+        QuestDefinitionSeedMain.run([
+                "--seed-root=${new File(directory, 'source')}",
+                "--model-dir=${new File(directory, 'models')}",
+                "--namespace=${NAMESPACE}",
+                "--manifest-out=${new File(directory, 'lifequest-quests.rpc')}"
+        ] as String[], new ModelServiceJre())
+    }
+
+    private QuestDefinition reopen(String id) {
+        def models = new ModelServiceJre()
+        models.setRootDir(new File(directory, 'models'))
+        QuestModelModule.create(models)
+        def result = new CompletableFuture<QuestDefinition>()
+        models.load(QuestDefinition, models.newKey(NAMESPACE, 'qdef', id), SuccessHandler.handler(
+                { result.complete(it) }, { result.completeExceptionally(it) }))
+        result.get(10, TimeUnit.SECONDS)
+    }
+
+    private File persisted(String id) {
+        new File(directory, "models/${NAMESPACE}/qdef/${id}")
+    }
+}
