@@ -28,7 +28,10 @@ import java.util.Set;
 /// attribute. References name reusable definitions; they are not live instances or checkmarks.
 /// Optional ChildRef memberId authors an embedded relationship ID, scoped by its containing
 /// definition. It is independent of definitionKey and remains unchanged across reordering.
-/// Optional `rules` declare daily recurrence with stable rule IDs and optional deadline offsets:
+/// A QuestDefinitionV2 element requires at least one validated rule. Its distinct tag lets
+/// legacy seed tools reject the batch before persisting any immutable revision IDs.
+/// QuestDefinition remains readable with or without rules from earlier exports.
+/// The `rules` attribute declares daily recurrence with stable rule IDs and optional deadline offsets:
 /// `rules = [<RecurrenceRule ruleId = "daily" cadence = <ModelDuration amount = 1 unit = "DAY" />
 ///     anchor = <TimeAnchor kind = "DAILY" hour = 2 minute = 30 /> />]`.
 ///
@@ -58,8 +61,10 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
             final String resourceName,
             final In2<String, QuestDefinition> callback
     ) {
-        if (element == null || !"QuestDefinition".equals(element.getName())) {
-            throw new IllegalArgumentException("Root element must be <QuestDefinition>; got: " + (element == null ? "null" : element.getName()));
+        final String tag = element == null ? null : element.getName();
+        final boolean versionTwo = "QuestDefinitionV2".equals(tag);
+        if (!versionTwo && !"QuestDefinition".equals(tag)) {
+            throw new IllegalArgumentException(resourceName + ": unsupported quest definition tag " + tag);
         }
 
         final QuestDefinition def = X_Model.create(QuestDefinition.class);
@@ -136,6 +141,9 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
         }
         if (rules[0] != null) {
             def.setRules(new QuestDefinitionRecurrenceReader(resourceName).read(rules[0], def.getKey()));
+        }
+        if (versionTwo && (rules[0] == null || def.getRules().length == 0)) {
+            throw new IllegalArgumentException(resourceName + ": QuestDefinitionV2 requires at least one recurrence rule");
         }
         callback.in(resourceName, def);
     }
