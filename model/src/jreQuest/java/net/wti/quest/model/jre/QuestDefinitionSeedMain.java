@@ -116,7 +116,7 @@ public final class QuestDefinitionSeedMain {
         try (java.io.InputStream stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             new QuestDefinitionLoaderImpl().loadDocument("private quest seed", stream,
                     (resource, definition) -> definitions.add(definition));
-        } catch (RuntimeException invalid) {
+        } catch (RuntimeException | net.wti.lang.parser.TokenMgrError invalid) {
             // Parser diagnostics can contain verbatim personal data.
             throw new IllegalArgumentException("Invalid private quest seed document");
         }
@@ -217,7 +217,7 @@ public final class QuestDefinitionSeedMain {
             final Path destination = bucket.resolve(id);
             if (Files.isSymbolicLink(destination)
                     || !destination.toFile().getCanonicalFile().toPath().startsWith(bucket)) {
-                throw new IOException("Seed record aliases a different destination: " + destination);
+                throw new IOException("Seed record aliases a different destination");
             }
             if (definition.getChildren() != null) {
                 for (final ChildRef reference : definition.getChildren()) {
@@ -238,7 +238,7 @@ public final class QuestDefinitionSeedMain {
         for (final String arg : args) {
             final int equals = arg.indexOf('=');
             if (!arg.startsWith("--") || equals < 3) {
-                throw new IllegalArgumentException("Expected --seed-root= --model-dir= --namespace= --manifest-out=");
+                throw new IllegalArgumentException("Expected --seed-file= or --seed-root= with --model-dir= --namespace= --manifest-out=");
             }
             final String name = arg.substring(2, equals);
             if (!Arrays.asList("seed-root", "seed-file", "model-dir", "namespace", "manifest-out").contains(name)
