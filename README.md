@@ -14,9 +14,8 @@ For humans and LLM agents:
 1. Read `REQUIREMENTS.md` and `STYLE-GUIDE.md` before changing code.
 2. Read `ROADMAP.md` for LifeQuest domain semantics, especially DayIndex, key splaying, materialization, and history.
 3. Read `docs/ARCHITECTURE.md` for module/source-set layout and LifeQuest layering.
-4. Read `docs/TESTING.md` before choosing verification scope.
-5. Read `docs/DEBUGGING.md` when builds, dependency resolution, libGDX threading, or model semantics fail.
-6. LLM agents should also read `AGENTS.md`.
+4. Choose a focused check and troubleshoot test discovery with the [testing guide](docs/TESTING.md).
+5. LLM agents should also read `AGENTS.md`.
 
 ## Repository map
 
@@ -82,24 +81,9 @@ From `REQUIREMENTS.md` and `STYLE-GUIDE.md`:
 
 Observed configuration:
 
-- Gradle wrapper version is configured as `8.11.1` in `build.gradle`.
+- The checked-in wrapper runs Gradle 8.9. The `wrapper` task in `build.gradle` specifies 8.11.1 for wrapper generation.
 - Java toolchain is generated as Java 8 in inspected generated Gradle files.
 - `settings.gradle` applies `xapi-settings` version `0.5.1` and looks for an XAPI local Maven repository.
 - If `xapiRepo` is not provided, `settings.gradle` defaults to `$rootDir.parent/xapi/repo` and logs that fallback.
 - `gradle.properties` sets `xapiVersion=0.5.1`, `gdxVersion=2.13.2-SNAPSHOT`, Quarkus plugin `3.6.8`, `org.gradle.jvmargs=-Xms256m -Xmx3g`, and `forceRegen=true`.
 - The version catalog defines Spock `2.3-groovy-4.0` and libGDX dependencies.
-
-## Suggested verification commands
-
-These are suggestions only; they were not run while creating these docs.
-
-```bash
-./gradlew :wti-ui-implTime:test
-./gradlew :wti-ui-implQuest:test
-./gradlew :components-implQuest:test
-./gradlew :demo-api:test
-./gradlew :test-tools-headless:test
-./gradlew :test-tools-desktop:test
-```
-
-Choose the smallest command that covers your change. See `docs/TESTING.md` for guidance.
