@@ -23,7 +23,7 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
 
     def "daily rule and optional deadline survive seeding a revision and reopening the actual model store"() {
         given:
-        input(definition('routine-r1', [rule('daily', DAY_START), rule('no-deadline')], 'QuestDefinitionV2') +
+        input(definition('routine-r1', [rule('daily', DAY_START), rule('no-deadline')]) +
                 definition('legacy', null))
 
         when:
@@ -69,6 +69,36 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
         new File(directory, "models/${NAMESPACE}").list().toList() == ['qdef']
     }
 
+    def "private XApi file seeds canonical rules once and rejects an unresolved child before writing"() {
+        given:
+        def folder = new File(directory, 'personal').toPath()
+        java.nio.file.Files.createDirectory(folder, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString('rwx------')))
+        def file = folder.resolve('quests.xapi')
+        java.nio.file.Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString('rw-------')))
+        def args = ["--seed-file=${file}", "--model-dir=${new File(directory, 'models')}",
+                    "--namespace=${NAMESPACE}", "--manifest-out=${new File(directory, 'lifequest-quests.rpc')}"] as String[]
+        file.toFile().setText(definition('routine', [rule('daily')]) +
+                '<QuestDefinition id = "with-child" children = [<ChildRef definitionKey = "missing" />] />', 'UTF-8')
+
+        when:
+        QuestDefinitionSeedMain.run(args, new ModelServiceJre())
+
+        then:
+        thrown(IllegalArgumentException)
+        !persisted('routine').exists()
+        !new File(directory, 'lifequest-quests.rpc').exists()
+
+        when:
+        file.toFile().setText(definition('routine', [rule('daily')]), 'UTF-8')
+
+        then:
+        QuestDefinitionSeedMain.run(args, new ModelServiceJre()) == 1
+        QuestDefinitionSeedMain.run(args, new ModelServiceJre()) == 0
+        reopen('routine').rules*.ruleId == ['daily']
+    }
+
     @Unroll
     def "invalid recurrence fails before any definition is persisted: #reason"() {
         given:
@@ -102,28 +132,6 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
                 'unknown or duplicate RecurrenceRule attribute'
     }
 
-    @Unroll
-    def "versioned root requires a supported recurrence rule before the batch can seed: #attributes"() {
-        given:
-        input(definition('valid-first', null) + "<QuestDefinitionV2 id = \"bad\" ${attributes} />")
-
-        when:
-        seed()
-
-        then:
-        def error = thrown(IllegalStateException)
-        error.cause.message.contains(reason)
-        !persisted('valid-first').exists()
-        !persisted('bad').exists()
-        !new File(directory, 'lifequest-quests.rpc').exists()
-
-        where:
-        attributes                                                 | reason
-        ''                                                         | 'requires at least one recurrence rule'
-        'rules = []'                                               | 'requires at least one recurrence rule'
-        "rules = [${rule('daily', null, DAILY.replace('1', '2'))}]" | 'cadence must be one DAY'
-    }
-
     private static String rulesAttrs(String rules) {
         "id = \"bad\" rules = [${rules}]"
     }
@@ -133,8 +141,8 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
                 (anchor == null ? ' />' : " anchor = ${anchor} />")
     }
 
-    private static String definition(String id, List<String> rules, String tag = 'QuestDefinition') {
-        "<${tag} id = \"${id}\" title = \"Synthetic routine\" active = true auto = false" +
+    private static String definition(String id, List<String> rules) {
+        "<QuestDefinition id = \"${id}\" title = \"Synthetic routine\" active = true auto = false" +
                 (rules == null ? '' : " rules = [${rules.join(', ')}]") + ' />\n'
     }
 

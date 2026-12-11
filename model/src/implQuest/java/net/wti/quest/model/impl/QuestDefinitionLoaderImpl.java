@@ -28,10 +28,7 @@ import java.util.Set;
 /// attribute. References name reusable definitions; they are not live instances or checkmarks.
 /// Optional ChildRef memberId authors an embedded relationship ID, scoped by its containing
 /// definition. It is independent of definitionKey and remains unchanged across reordering.
-/// A QuestDefinitionV2 element requires at least one validated rule. Its distinct tag lets
-/// legacy seed tools reject the batch before persisting any immutable revision IDs.
-/// QuestDefinition remains readable with or without rules from earlier exports.
-/// The `rules` attribute declares daily recurrence with stable rule IDs and optional deadline offsets:
+/// Optional `rules` declare daily recurrence with stable rule IDs and optional deadline offsets:
 /// `rules = [<RecurrenceRule ruleId = "daily" cadence = <ModelDuration amount = 1 unit = "DAY" />
 ///     anchor = <TimeAnchor kind = "DAILY" hour = 2 minute = 30 /> />]`.
 ///
@@ -43,17 +40,18 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
 
     @Override
     public void loadFromClasspath(final In2<String, QuestDefinition> callback) {
-        loadAllFromClasspath(QUEST_DEF_SUFFIX, XAPI_FILE_SUFFIX, (resourceName, stream) -> {
-            final ModelManifest manifest = X_Model.getService().findManifest(QuestDefinition.class);
-            if (manifest == null) {
-                throw new IllegalStateException("No manifest found for " + QuestDefinition.class.getName());
-            }
+        loadAllFromClasspath(QUEST_DEF_SUFFIX, XAPI_FILE_SUFFIX,
+                (resourceName, stream) -> loadDocument(resourceName, stream, callback));
+    }
 
-            for (UiContainerExpr root : loadElements(resourceName, stream)) {
-                visitDefinition(root, resourceName, callback);
-            }
-
-        });
+    /// Parses a single data document using the same grammar as classpath definitions.
+    public void loadDocument(final String resourceName, final java.io.InputStream stream,
+                             final In2<String, QuestDefinition> callback) {
+        final ModelManifest manifest = X_Model.getService().findManifest(QuestDefinition.class);
+        if (manifest == null) throw new IllegalStateException("Missing quest definition manifest");
+        for (final UiContainerExpr root : loadElements(resourceName, stream)) {
+            visitDefinition(root, resourceName, callback);
+        }
     }
 
     private void visitDefinition(
@@ -61,10 +59,8 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
             final String resourceName,
             final In2<String, QuestDefinition> callback
     ) {
-        final String tag = element == null ? null : element.getName();
-        final boolean versionTwo = "QuestDefinitionV2".equals(tag);
-        if (!versionTwo && !"QuestDefinition".equals(tag)) {
-            throw new IllegalArgumentException(resourceName + ": unsupported quest definition tag " + tag);
+        if (element == null || !"QuestDefinition".equals(element.getName())) {
+            throw new IllegalArgumentException("Root element must be <QuestDefinition>; got: " + (element == null ? "null" : element.getName()));
         }
 
         final QuestDefinition def = X_Model.create(QuestDefinition.class);
@@ -141,9 +137,6 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
         }
         if (rules[0] != null) {
             def.setRules(new QuestDefinitionRecurrenceReader(resourceName).read(rules[0], def.getKey()));
-        }
-        if (versionTwo && (rules[0] == null || def.getRules().length == 0)) {
-            throw new IllegalArgumentException(resourceName + ": QuestDefinitionV2 requires at least one recurrence rule");
         }
         callback.in(resourceName, def);
     }

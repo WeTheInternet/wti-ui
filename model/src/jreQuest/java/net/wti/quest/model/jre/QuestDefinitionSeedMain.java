@@ -47,12 +47,13 @@ public final class QuestDefinitionSeedMain {
         final Map<String, String> options = options(args);
         // These paths locate input, storage and policy output only. Model identity comes
         // from authored definition IDs and the explicit namespace, not directory/file names.
-        final Path seedRoot = Paths.get(options.get("seed-root")).toAbsolutePath().normalize();
+        final boolean singleFile = options.containsKey("seed-file");
+        final Path source = Paths.get(options.get(singleFile ? "seed-file" : "seed-root")).toAbsolutePath().normalize();
         final Path modelDirectory = Paths.get(options.get("model-dir")).toFile().getCanonicalFile().toPath();
         final Path manifestFile = Paths.get(options.get("manifest-out")).toAbsolutePath().normalize();
         final Path manifestDestination = manifestFile.toFile().getCanonicalFile().toPath();
         component(options.get("namespace"), "namespace");
-        if (!Files.isDirectory(seedRoot.resolve("META-INF/models/qdef"))) {
+        if (!singleFile && !Files.isDirectory(source.resolve("META-INF/models/qdef"))) {
             throw new IllegalArgumentException("seed-root must contain META-INF/models/qdef");
         }
         if (manifestDestination.startsWith(modelDirectory) || modelDirectory.startsWith(manifestDestination)) {
@@ -74,9 +75,9 @@ public final class QuestDefinitionSeedMain {
         final RemovalHandler scope = ModelServiceJre.registerModule(module);
         boolean interrupted = false;
         try {
-            final List<QuestDefinition> definitions = readDefinitions(seedRoot);
+            final List<QuestDefinition> definitions = singleFile ? readPrivateDocument(source, options.get("namespace")) : readDefinitions(source);
             if (definitions.isEmpty()) {
-                throw new IllegalArgumentException("No quest definitions found under seed-root");
+                throw new IllegalArgumentException("No quest definitions found in seed input");
             }
             validateDestinations(modelDirectory, options.get("namespace"), definitions);
             final CompletableFuture<Integer> result = new CompletableFuture<>();
@@ -102,6 +103,40 @@ public final class QuestDefinitionSeedMain {
             scope.remove();
             if (interrupted) Thread.currentThread().interrupt();
         }
+    }
+
+    private static List<QuestDefinition> readPrivateDocument(final Path file, final String namespace) throws IOException {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isDirectory(file.getParent(), LinkOption.NOFOLLOW_LINKS)
+                || !Files.getPosixFilePermissions(file).equals(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))
+                || !Files.getPosixFilePermissions(file.getParent()).equals(java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))) {
+            throw new IOException("Private quest seed requires a 0600 regular file in a 0700 directory");
+        }
+        final List<QuestDefinition> definitions = new ArrayList<>();
+        try (java.io.InputStream stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            new QuestDefinitionLoaderImpl().loadDocument("private quest seed", stream,
+                    (resource, definition) -> definitions.add(definition));
+        } catch (RuntimeException invalid) {
+            // Parser diagnostics can contain verbatim personal data.
+            throw new IllegalArgumentException("Invalid private quest seed document");
+        }
+        final java.util.Set<String> ids = new java.util.HashSet<>();
+        for (final QuestDefinition def : definitions) {
+            if (def.getKey() == null || !ids.add(def.getKey().getId())) {
+                throw new IllegalArgumentException("Private quest seed requires a unique id on every definition");
+            }
+        }
+        for (final QuestDefinition def : definitions) {
+            if (def.getChildren() == null) continue;
+            for (final ChildRef child : def.getChildren()) {
+                final xapi.model.api.ModelKey key = child.getDefinitionKey();
+                if (key == null || !ids.contains(key.getId())
+                        || !(key.getNamespace().isEmpty() || namespace.equals(key.getNamespace()))) {
+                    throw new IllegalArgumentException("Private quest seed contains an unresolved child reference");
+                }
+            }
+        }
+        return definitions;
     }
 
     private static List<QuestDefinition> readDefinitions(final Path seedRoot) throws IOException {
@@ -206,12 +241,16 @@ public final class QuestDefinitionSeedMain {
                 throw new IllegalArgumentException("Expected --seed-root= --model-dir= --namespace= --manifest-out=");
             }
             final String name = arg.substring(2, equals);
-            if (!Arrays.asList("seed-root", "model-dir", "namespace", "manifest-out").contains(name)
+            if (!Arrays.asList("seed-root", "seed-file", "model-dir", "namespace", "manifest-out").contains(name)
                     || options.put(name, arg.substring(equals + 1)) != null) {
                 throw new IllegalArgumentException("Unknown or duplicate seed option: " + name);
             }
         }
-        for (final String name : Arrays.asList("seed-root", "model-dir", "namespace", "manifest-out")) {
+        if (options.containsKey("seed-root") == options.containsKey("seed-file")) {
+            throw new IllegalArgumentException("Choose one seed-root or seed-file");
+        }
+        for (final String name : Arrays.asList(options.containsKey("seed-file") ? "seed-file" : "seed-root",
+                "model-dir", "namespace", "manifest-out")) {
             if (!options.containsKey(name) || options.get(name).trim().isEmpty()) {
                 throw new IllegalArgumentException("Missing explicit seed option: " + name);
             }
