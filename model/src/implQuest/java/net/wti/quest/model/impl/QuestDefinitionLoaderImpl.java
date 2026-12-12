@@ -1,5 +1,7 @@
 package net.wti.quest.model.impl;
 
+import net.wti.lang.parser.JavaParser;
+import net.wti.lang.parser.ParseException;
 import net.wti.lang.parser.ast.expr.UiAttrExpr;
 import net.wti.lang.parser.ast.expr.UiContainerExpr;
 import net.wti.lang.parser.ast.expr.Expression;
@@ -47,11 +49,24 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
     /// Parses a single data document using the same grammar as classpath definitions.
     public void loadDocument(final String resourceName, final java.io.InputStream stream,
                              final In2<String, QuestDefinition> callback) {
-        final ModelManifest manifest = X_Model.getService().findManifest(QuestDefinition.class);
-        if (manifest == null) throw new IllegalStateException("Missing quest definition manifest");
+        requireManifest();
         for (final UiContainerExpr root : loadElements(resourceName, stream)) {
             visitDefinition(root, resourceName, callback);
         }
+    }
+
+    /// Private seed input must end between roots, never inside one.
+    public void loadCompleteDocument(final String resourceName, final java.io.InputStream stream,
+                                     final In2<String, QuestDefinition> callback) throws ParseException {
+        requireManifest();
+        for (final UiContainerExpr root : JavaParser.parseXapiDocument(stream, "UTF-8")) {
+            visitDefinition(root, resourceName, callback);
+        }
+    }
+
+    private static void requireManifest() {
+        final ModelManifest manifest = X_Model.getService().findManifest(QuestDefinition.class);
+        if (manifest == null) throw new IllegalStateException("Missing quest definition manifest");
     }
 
     private void visitDefinition(

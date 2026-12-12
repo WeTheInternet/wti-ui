@@ -114,9 +114,9 @@ public final class QuestDefinitionSeedMain {
         }
         final List<QuestDefinition> definitions = new ArrayList<>();
         try (java.io.InputStream stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            new QuestDefinitionLoaderImpl().loadDocument("private quest seed", stream,
+            new QuestDefinitionLoaderImpl().loadCompleteDocument("private quest seed", stream,
                     (resource, definition) -> definitions.add(definition));
-        } catch (RuntimeException | net.wti.lang.parser.TokenMgrError invalid) {
+        } catch (RuntimeException | net.wti.lang.parser.ParseException | net.wti.lang.parser.TokenMgrError invalid) {
             // Parser diagnostics can contain verbatim personal data.
             throw new IllegalArgumentException("Invalid private quest seed document");
         }

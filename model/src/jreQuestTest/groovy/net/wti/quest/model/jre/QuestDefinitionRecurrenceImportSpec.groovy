@@ -100,6 +100,50 @@ class QuestDefinitionRecurrenceImportSpec extends Specification {
     }
 
     @Unroll
+    def "private seed rejects an interrupted second root (existing store: #existing)"() {
+        given:
+        def folder = new File(directory, 'personal').toPath()
+        java.nio.file.Files.createDirectory(folder, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString('rwx------')))
+        def file = folder.resolve('quests.xapi')
+        java.nio.file.Files.createFile(file, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString('rw-------')))
+        def manifest = new File(directory, 'lifequest-quests.rpc')
+        def args = ["--seed-file=${file}", "--model-dir=${new File(directory, 'models')}",
+                    "--namespace=${NAMESPACE}", "--manifest-out=${manifest}"] as String[]
+        if (existing) {
+            file.toFile().setText(definition('pre-existing', null), 'UTF-8')
+            assert QuestDefinitionSeedMain.run(args, new ModelServiceJre()) == 1
+        }
+        def beforeManifest = existing ? manifest.bytes.toList() : null
+        def beforeDefinition = existing ? persisted('pre-existing').bytes.toList() : null
+        def first = definition('valid-first', [rule('daily')])
+        file.toFile().setText(first + '\n<QuestDefinition id = "unfinished"', 'UTF-8')
+
+        when:
+        QuestDefinitionSeedMain.run(args, new ModelServiceJre())
+
+        then:
+        def invalid = thrown(IllegalArgumentException)
+        invalid.message == 'Invalid private quest seed document'
+        !persisted('valid-first').exists()
+        !persisted('unfinished').exists()
+        (manifest.exists() ? manifest.bytes.toList() : null) == beforeManifest
+        (persisted('pre-existing').exists() ? persisted('pre-existing').bytes.toList() : null) == beforeDefinition
+
+        when:
+        file.toFile().setText(first + '\n// trailing whitespace and comment\n' +
+                definition('unfinished', null) + '\n', 'UTF-8')
+
+        then:
+        QuestDefinitionSeedMain.run(args, new ModelServiceJre()) == 2
+        QuestDefinitionSeedMain.run(args, new ModelServiceJre()) == 0
+
+        where:
+        existing << [false, true]
+    }
+
+    @Unroll
     def "invalid recurrence fails before any definition is persisted: #reason"() {
         given:
         input(definition('valid-first', [rule('daily')]) + "<QuestDefinition ${attributes} />")
