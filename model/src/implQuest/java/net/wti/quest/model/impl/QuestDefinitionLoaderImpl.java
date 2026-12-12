@@ -28,6 +28,9 @@ import java.util.Set;
 /// attribute. References name reusable definitions; they are not live instances or checkmarks.
 /// Optional ChildRef memberId authors an embedded relationship ID, scoped by its containing
 /// definition. It is independent of definitionKey and remains unchanged across reordering.
+/// Optional `rules` declare daily recurrence with stable rule IDs and optional deadline offsets:
+/// `rules = [<RecurrenceRule ruleId = "daily" cadence = <ModelDuration amount = 1 unit = "DAY" />
+///     anchor = <TimeAnchor kind = "DAILY" hour = 2 minute = 30 /> />]`.
 ///
 /// Created by James X. Nelson (James@WeTheInter.net) on 10/04/2026 @ 09:08
 public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<QuestDefinition> {
@@ -62,6 +65,7 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
         final QuestDefinition def = X_Model.create(QuestDefinition.class);
         def.setCompletionPolicy(CompletionPolicy.ALL_OF);
         final String[] id = new String[1];
+        final Expression[] rules = new Expression[1];
 
         final ComposableXapiVisitor<QuestDefinitionLoaderImpl> visitor =
                 ComposableXapiVisitor.onMissingFail(QuestDefinitionLoaderImpl.class)
@@ -112,8 +116,14 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
                                 case "children":
                                     readChildren(def, attr.getExpression(), resourceName);
                                     break;
+                                case "rules":
+                                    if (rules[0] != null) {
+                                        throw new IllegalArgumentException(resourceName + ": duplicate rules attribute");
+                                    }
+                                    rules[0] = attr.getExpression();
+                                    break;
                                 default:
-                                    // Recurrence-rule parsing remains separate from composition loading.
+                                    break;
                             }
                         });
 
@@ -123,6 +133,9 @@ public class QuestDefinitionLoaderImpl extends AbstractClasspathXapiLoader<Quest
 
         if (id[0] != null && !id[0].trim().isEmpty()) {
             def.setKey(QuestDefinition.newKey(id[0]));
+        }
+        if (rules[0] != null) {
+            def.setRules(new QuestDefinitionRecurrenceReader(resourceName).read(rules[0], def.getKey()));
         }
         callback.in(resourceName, def);
     }

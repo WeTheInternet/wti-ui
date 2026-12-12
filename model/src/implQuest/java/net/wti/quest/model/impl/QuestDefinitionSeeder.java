@@ -2,6 +2,9 @@ package net.wti.quest.model.impl;
 
 import net.wti.quest.api.ChildRef;
 import net.wti.quest.api.QuestDefinition;
+import net.wti.quest.api.RecurrenceRule;
+import net.wti.time.api.ModelDuration;
+import net.wti.time.api.TimeAnchor;
 import xapi.model.api.ModelKey;
 import xapi.model.api.ModelNotFoundException;
 import xapi.model.service.ModelService;
@@ -26,6 +29,9 @@ public final class QuestDefinitionSeeder {
         this.models = Objects.requireNonNull(models, "models");
         models.register(QuestDefinition.class);
         models.register(ChildRef.class);
+        models.register(RecurrenceRule.class);
+        models.register(ModelDuration.class);
+        models.register(TimeAnchor.class);
     }
 
     /// The namespace is definition ownership, not the owner of future live checklist progress.
@@ -65,6 +71,26 @@ public final class QuestDefinitionSeeder {
     private boolean sameKey(final ModelKey left, final ModelKey right) {
         // ModelKey.equals does not compare ancestry or keyType.
         return left != null && right != null && models.keyToString(left).equals(models.keyToString(right));
+    }
+
+    /// Rebase embedded lineage when a definition is imported under a new namespace.
+    private void qualifyRules(final QuestDefinition copy, final ModelKey sourceKey, final ModelKey destinationKey) {
+        final RecurrenceRule[] rules = copy.getRules();
+        if (rules == null) {
+            return;
+        }
+        for (final RecurrenceRule rule : rules) {
+            if (rule == null) {
+                continue;
+            }
+            if (sameKey(rule.getParentDefinitionKey(), sourceKey)) {
+                rule.setParentDefinitionKey(destinationKey);
+            }
+            final ModelKey ruleKey = rule.getKey();
+            if (ruleKey != null && sameKey(ruleKey.getParent(), sourceKey)) {
+                rule.setKey(qualifiedKey(ruleKey, destinationKey.getNamespace()).setParent(destinationKey));
+            }
+        }
     }
 
     private final class SeedPass {
@@ -118,6 +144,7 @@ public final class QuestDefinitionSeeder {
                 final QuestDefinition copy = models.deserialize(QuestDefinition.class,
                         new StringCharIterator(models.serialize(QuestDefinition.class, source).toSource()));
                 copy.setKey(key);
+                qualifyRules(copy, source.getKey(), key);
                 if (copy.getChildren() != null) {
                     for (final ChildRef reference : copy.getChildren()) {
                         final ModelKey target = reference.getDefinitionKey();
