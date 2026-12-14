@@ -323,6 +323,150 @@ class ModelListTextEditorSpec extends Specification {
         released == ['one', 'two']
     }
 
+    def 'recursive Apply during submit cannot send the same draft twice'() {
+        given:
+        def nested = []
+        ModelListTextEditor field
+        field = editor { changes ->
+            submissions << changes
+            if (submissions.size() == 1) {
+                nested << field.apply()
+            }
+            null
+        }
+
+        when:
+        edit(field, 'a').text = 'New'
+
+        then:
+        field.apply()
+        nested == [false]
+        submissions == [[a: 'New']]
+
+        cleanup:
+        field?.dispose()
+    }
+
+    def 'accepted edits use the normalized #mode snapshot for display and the next Apply'() {
+        given:
+        def source = item('a', 'Original')
+        ModelListTextEditor field
+        field = editor { changes ->
+            submissions << changes.a
+            source.title = changes.a.trim()
+            if (mode == 'rebound') {
+                field.setList(items(item('a', source.title)))
+            }
+            null
+        }
+        if (mode == 'in-place') {
+            field.setList(items(source))
+        }
+        def input = edit(field, 'a')
+        stage.keyboardFocus = input
+
+        when:
+        input.text = raw
+        def first = field.apply()
+
+        then:
+        first
+        input.text == raw.trim()
+        stage.keyboardFocus.is(input)
+        field.apply()
+        submissions == [raw]
+
+        when:
+        input.text = ' Second '
+
+        then:
+        field.apply()
+        input.text == 'Second'
+        submissions == [raw, ' Second ']
+
+        cleanup:
+        field?.dispose()
+
+        where:
+        mode       | raw
+        'in-place' | ' First '
+        'rebound'  | ' First '
+        'rebound'  | ' Original '
+    }
+
+    def 'deferred reflection preserves accepted text and prevents duplicate or stale writes'() {
+        given:
+        def field = editor { changes -> submissions << changes.a; null }
+        def input = edit(field, 'a')
+
+        when:
+        input.text = 'Pending'
+
+        then:
+        field.apply()
+        input.text == 'Pending'
+        field.apply()
+        submissions == ['Pending']
+
+        when:
+        input.text = 'Next'
+
+        then:
+        !field.apply()
+        input.text == 'Next'
+        submissions == ['Pending']
+
+        when:
+        field.setList(items(item('a', 'Pending')))
+
+        then:
+        input.text == 'Next'
+        field.apply()
+        submissions == ['Pending', 'Next']
+
+        cleanup:
+        field?.dispose()
+    }
+
+    def 'rejection and an exception both release the Apply guard without losing the draft'() {
+        given:
+        def field = editor { changes ->
+            submissions << changes.a
+            if (submissions.size() == 1) {
+                return 'Try again'
+            }
+            if (submissions.size() == 2) {
+                throw new IllegalStateException('Host failure')
+            }
+            null
+        }
+        def input = edit(field, 'a')
+        input.text = 'Retry'
+
+        expect:
+        !field.apply()
+        input.text == 'Retry'
+
+        when:
+        field.apply()
+
+        then:
+        thrown(IllegalStateException)
+        input.text == 'Retry'
+        field.apply()
+        submissions == ['Retry', 'Retry', 'Retry']
+
+        cleanup:
+        field?.dispose()
+    }
+
+    private ModelListTextEditor editor(Closure submit) {
+        def field = new ModelListTextEditor(skin, { it.title }, { item('new') }, submit)
+        field.setList(items(item('a', 'Original')))
+        stage.addActor(field)
+        field
+    }
+
     private BindingItem observed(Do detach) {
         Stub(BindingItem) {
             getKey() >> X_Model.newKey('test', 'bindingItem', 'a')

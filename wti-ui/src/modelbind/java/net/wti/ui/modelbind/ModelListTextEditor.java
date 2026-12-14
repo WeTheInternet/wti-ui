@@ -38,11 +38,17 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
     private Map<String, String> baseline = Collections.emptyMap();
     private ModelList<M> source;
     private boolean disposed;
+    private boolean submitting;
+    private boolean reboundDuringSubmit;
 
     /// Create supplies a fresh keyed member for Add. Submit receives an immutable,
     /// ordered ID-to-text snapshot. Return a validation message to retain the draft,
-    /// or accept synchronously in the host model and return null. Call setList
-    /// when replacing the container. No persistence here.
+    /// or null for acceptance. A changed source or a call to setList during
+    /// submission supplies the authoritative result. Call setList explicitly
+    /// when normalization restores the previous value or replaces the container.
+    /// Otherwise reflection is deferred. The submitted draft stays visible and
+    /// further edits cannot be submitted until the source catches up or Cancel
+    /// reloads it. The host owns persistence.
     public ModelListTextEditor(final Skin skin, final Function<M, String> text, final Supplier<M> create,
                                final Function<Map<String, String>, String> submit) {
         super(skin);
@@ -84,7 +90,9 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
         }
         final Map<String, String> latest = snapshot(list);
         source = list;
-        if (same(draft(), baseline)) {
+        if (submitting) {
+            reboundDuringSubmit = true;
+        } else if (same(draft(), baseline)) {
             reset(latest);
         }
     }
@@ -102,8 +110,9 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
     }
 
     /// Submit only changes. Reject stale drafts rather than overwriting a newer source.
+    /// Recursive Apply returns false until the current submission completes.
     public boolean apply() {
-        if (disposed) {
+        if (disposed || submitting) {
             return false;
         }
         final Map<String, String> current = draft();
@@ -115,21 +124,28 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
             error.setText("List changed. Cancel to reload.");
             return false;
         }
-        final String message = submit.apply(Collections.unmodifiableMap(current));
-        if (message != null && !message.isEmpty()) {
-            error.setText(message);
-            return false;
-        }
-        // A host may rebind or close its parent during submit. Release replaced
-        // members now, without resetting a rejected draft or reviving a closed editor.
-        if (!disposed) {
-            baseline = current;
-            if (same(snapshot(source), current)) {
-                reset(current);
+        submitting = true;
+        try {
+            final String message = submit.apply(Collections.unmodifiableMap(current));
+            if (message != null && !message.isEmpty()) {
+                error.setText(message);
+                return false;
             }
-            error.setText("");
+            if (!disposed) {
+                final Map<String, String> reflected = snapshot(source);
+                if (reboundDuringSubmit || !same(reflected, baseline)) {
+                    reset(reflected);
+                } else {
+                    // An unchanged source cannot yet confirm the new draft.
+                    baseline = current;
+                    error.setText("");
+                }
+            }
+            return true;
+        } finally {
+            reboundDuringSubmit = false;
+            submitting = false;
         }
-        return true;
     }
 
     private String id(final M member) {
