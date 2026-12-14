@@ -7,12 +7,16 @@ import xapi.fu.Do;
 import xapi.model.api.Model;
 import xapi.model.api.ModelList;
 
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /// Binds a ModelList and its immediate members to a vertical group on the render thread.
+/// All binding calls and mutations of the bound list and its members must run on that thread.
+/// Post background results to the render thread before applying them to any observed model.
 /// Observers mark changes for the next act, so Scene2D never mutates during XApi notification.
 /// Each stable ID owns one actor across moves and model replacements. Row code owns any
 /// local draft, Apply and Cancel actions. Dispose when the host closes.
@@ -20,6 +24,7 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
     private final Function<M, String> identity;
     private final Function<String, R> create;
     private final BiConsumer<R, M> update;
+    private final Consumer<R> release;
     private final Map<String, Row> rows = new LinkedHashMap<>();
     private ModelList<M> source;
     private Do unsubscribe = Do.NOTHING;
@@ -41,9 +46,17 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
     /// displayed model values and avoid capturing an old instance in action listeners.
     public ModelListBinding(final Function<M, String> identity, final Function<String, R> create,
                             final BiConsumer<R, M> update) {
+        this(identity, create, update, actor -> {});
+    }
+
+    /// Release receives each removed actor once, after detachment, including on unbind and disposal.
+    /// Use it to dispose nested bindings. Moves and same-ID replacements retain the actor.
+    public ModelListBinding(final Function<M, String> identity, final Function<String, R> create,
+                            final BiConsumer<R, M> update, final Consumer<R> release) {
         this.identity = identity;
         this.create = create;
         this.update = update;
+        this.release = release;
         group.grow().top();
     }
 
@@ -87,13 +100,15 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
 
     private void reconcile(final Map<String, M> snapshot, final boolean force) {
         changed = false;
-        rows.entrySet().removeIf(entry -> {
-            if (snapshot.containsKey(entry.getKey())) {
-                return false;
+        final Iterator<Map.Entry<String, Row>> remaining = rows.entrySet().iterator();
+        while (remaining.hasNext()) {
+            final Map.Entry<String, Row> entry = remaining.next();
+            if (!snapshot.containsKey(entry.getKey())) {
+                final Row removed = entry.getValue();
+                remaining.remove();
+                removed.detach();
             }
-            entry.getValue().detach();
-            return true;
-        });
+        }
         int index = 0;
         for (final Map.Entry<String, M> entry : snapshot.entrySet()) {
             final Row row = rows.computeIfAbsent(entry.getKey(), Row::new);
@@ -145,6 +160,7 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
         private void detach() {
             detachMember.done();
             actor.remove();
+            release.accept(actor);
         }
     }
 }

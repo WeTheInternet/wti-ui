@@ -8,10 +8,12 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.TextureRegion
+import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.ui.TextField
+import com.badlogic.gdx.scenes.scene2d.ui.VerticalGroup
 import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import net.wti.ui.controls.focus.KeyboardFocusScope
@@ -23,6 +25,7 @@ import xapi.model.api.Model
 import xapi.model.api.ModelList
 
 import java.util.function.BiConsumer
+import java.util.function.Consumer
 import java.util.function.Function
 
 @IsModel(modelType = 'bindingItem')
@@ -279,6 +282,71 @@ class ModelListBindingSpec extends Specification {
         then:
         latest.title == 'y'
         old.title == 'Old'
+    }
+
+    def 'nested bindings live through moves and same-ID updates and release once per removed row'() {
+        given:
+        def releases = []
+        def nestedItems = items(item('child', 'Child'))
+        def parent = new ModelListBinding<BindingItem, VerticalGroup>(
+                { it.key.id } as Function,
+                { id ->
+                    def nested = new ModelListBinding<BindingItem, Actor>(
+                            { it.key.id } as Function,
+                            { new Actor() } as Function,
+                            { actor, child -> actor.name = child.title } as BiConsumer)
+                    nested.view.name = id
+                    nested.view.userObject = nested
+                    nested.view
+                } as Function,
+                { row, member -> row.userObject.setList(nestedItems) } as BiConsumer,
+                { row ->
+                    assert row.parent == null
+                    releases << row.name
+                    row.userObject.dispose()
+                } as Consumer)
+        stage.addActor(parent.view)
+        def a = item('a', 'Alpha')
+        parent.setList(items(a, item('b', 'Beta')))
+        def first = parent.view.findActor('a')
+        def second = parent.view.findActor('b')
+
+        when:
+        def reordered = items(item('b', 'Updated'), a)
+        parent.setList(reordered)
+        nestedItems.add(item('extra', 'Extra'))
+        stage.act(0f)
+
+        then:
+        releases.empty
+        parent.view.children[0].is(second)
+        parent.view.children[1].is(first)
+        second.children.size == 2
+
+        when:
+        reordered.remove(a)
+        stage.act(0f)
+        parent.setList(items(item('c', 'Gamma')))
+        parent.setList(null)
+        parent.setList(null)
+
+        then:
+        releases == ['a', 'b', 'c']
+        first.children.size == 0
+        second.children.size == 0
+
+        when:
+        parent.setList(items(item('d', 'Delta')))
+        def last = parent.view.findActor('d')
+        parent.dispose()
+        parent.dispose()
+
+        then:
+        releases == ['a', 'b', 'c', 'd']
+        last.children.size == 0
+
+        cleanup:
+        parent?.dispose()
     }
 
     def 'each list and member subscription is released exactly once'() {
