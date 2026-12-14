@@ -36,6 +36,15 @@
                     }
                 /api>,
                 <view />,
+                <modelbind
+                    requires = {
+                        @transitive("test")
+                        external : [
+                            ( libs.spock ),
+                            ( libs.xapi.model.jre ),
+                        ]
+                    }
+                /modelbind>,
                 <context />,
                 <style
                     requires = {
