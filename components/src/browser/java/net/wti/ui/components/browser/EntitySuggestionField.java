@@ -40,7 +40,16 @@ public final class EntitySuggestionField<E> extends Table {
         this.label = label;
         this.onCommit = onCommit;
         this.style = skin.get(ListStyle.class);
-        input = new TextField("", skin);
+        input = new TextField("", skin) {
+            @Override
+            public void setDisabled(final boolean disabled) {
+                super.setDisabled(disabled);
+                // A host can lock and unlock without moving focus or releasing a pointer.
+                if (disabled && editing) {
+                    restore();
+                }
+            }
+        };
         add(input).growX().row();
         add(rows).growX();
         input.addListener(new ChangeListener() {
@@ -72,6 +81,7 @@ public final class EntitySuggestionField<E> extends Table {
     }
 
     /// Focus target for the host's traversal policy and placeholder text.
+    /// Disabling this input cancels the query and any pending selection.
     public TextField getTextField() {
         return input;
     }
