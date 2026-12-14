@@ -3,8 +3,8 @@ package net.wti.ui.components.browser
 import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
-import com.badlogic.gdx.InputAdapter
-import com.badlogic.gdx.InputMultiplexer
+import com.badlogic.gdx.scenes.scene2d.InputEvent
+import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
 import com.badlogic.gdx.graphics.GL20
@@ -24,6 +24,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import net.wti.ui.controls.focus.HoverScrollFocus
+import net.wti.ui.controls.focus.KeyboardFocusScope
 import net.wti.ui.gdx.theme.CompositeGdxTheme
 import net.wti.ui.gdx.theme.UiDataBundle
 import spock.lang.IgnoreIf
@@ -54,6 +55,7 @@ class EntityBrowserPresentationVisualSpec extends Specification {
 
         private final AtomicReference<Throwable> failure
         private Stage stage
+        private KeyboardFocusScope focusScope
         private Skin skin
 
         PlaygroundApplication(AtomicReference<Throwable> failure) {
@@ -76,10 +78,11 @@ class EntityBrowserPresentationVisualSpec extends Specification {
                         )
                 ).skin
                 stage = new Stage(new ScreenViewport())
-                def input = new InputMultiplexer()
-                input.addProcessor(new InputAdapter() {
+                focusScope = new KeyboardFocusScope(stage)
+                // A field can stop Escape during capture before it reaches the window shortcut.
+                stage.addListener(new InputListener() {
                     @Override
-                    boolean keyDown(int keycode) {
+                    boolean keyDown(InputEvent event, int keycode) {
                         if (keycode == Input.Keys.ESCAPE) {
                             Gdx.app.exit()
                             return true
@@ -87,8 +90,7 @@ class EntityBrowserPresentationVisualSpec extends Specification {
                         false
                     }
                 })
-                input.addProcessor(stage)
-                Gdx.input.inputProcessor = input
+                Gdx.input.inputProcessor = stage
                 stage.addActor(buildRoot())
             } catch (Throwable error) {
                 failure.set(error)
@@ -115,6 +117,7 @@ class EntityBrowserPresentationVisualSpec extends Specification {
 
         @Override
         void dispose() {
+            focusScope?.dispose()
             stage?.dispose()
             skin?.dispose()
         }
@@ -315,7 +318,21 @@ class EntityBrowserPresentationVisualSpec extends Specification {
             })
 
             def host = panel("Metadata-heavy one-column list")
-            host.add(search(model, "Search 9 document records..."))
+            def filter = search(model, "Search 9 document records...")
+            def picker = new EntitySuggestionField<DocumentRecord>(skin,
+                    { it.key } as EntityBrowserKeyProvider,
+                    { document, query -> document.title.toLowerCase().contains(query.toLowerCase()) } as EntityBrowserMatcher,
+                    3, { it.title } as java.util.function.Function,
+                    { document ->
+                        filter.text = ""
+                        model.query = ""
+                        model.selectedKey = document.key
+                        model.activateSelection()
+                    } as java.util.function.Consumer)
+            picker.setEntries(model.entries)
+            picker.textField.messageText = "Jump to document (type, arrows, Enter)"
+            host.add(picker).growX().padLeft(12f).padRight(12f).padTop(8f).row()
+            host.add(filter)
                     .growX().padLeft(12f).padRight(12f).padTop(8f).padBottom(8f).row()
             def browserScroll = new ScrollPane(browser, skin)
             browserScroll.setScrollingDisabled(true, false)
