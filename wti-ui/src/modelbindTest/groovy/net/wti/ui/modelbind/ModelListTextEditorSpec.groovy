@@ -33,6 +33,7 @@ class ModelListTextEditorSpec extends Specification {
     def submissions = []
     def released = []
     String nextId = 'new'
+    boolean deferReflection
 
     def setup() {
         Gdx.app = Stub(Application) { getType() >> Application.ApplicationType.HeadlessDesktop }
@@ -63,8 +64,10 @@ class ModelListTextEditorSpec extends Specification {
                     return 'Enter a title'
                 }
                 submissions << [id, changes]
-                lists[id] = items(*changes.collect { k, v -> item(k, v) })
-                parents.refresh()
+                if (!deferReflection) {
+                    lists[id] = items(*changes.collect { k, v -> item(k, v) })
+                    parents.refresh()
+                }
                 null
             })
             field.name = id
@@ -423,6 +426,80 @@ class ModelListTextEditorSpec extends Specification {
         input.text == 'Next'
         field.apply()
         submissions == ['Pending', 'Next']
+
+        cleanup:
+        field?.dispose()
+    }
+
+    def 'parent refresh preserves deferred text, additions and order until #completion'() {
+        given:
+        deferReflection = true
+        lists.one = items(item('a', 'Original'))
+        parents.setList(items(item('one')))
+        def field = parents.view.findActor('one')
+        edit(field, 'a').text = 'Edited'
+        activate(field, 'Add')
+        def added = edit(field, 'new')
+        added.text = 'New'
+        key(Keys.UP)
+        assert field.apply()
+
+        when:
+        parents.refresh()
+        lists.one = items(item('a', 'Original'))
+        parents.refresh()
+
+        then:
+        ids(field) == ['new', 'a']
+        stage.keyboardFocus.is(added)
+        edit(field, 'a').text == 'Edited'
+        added.text == 'New'
+        field.apply()
+        submissions.size() == 1
+
+        when:
+        if (completion == 'Cancel') {
+            field.cancel()
+        } else {
+            lists.one = items(item('new', 'New'), item('a', 'Edited'))
+            parents.refresh()
+        }
+
+        then:
+        ids(field) == expectedIds
+        edit(field, 'a').text == expectedText
+        field.apply()
+        submissions.size() == 1
+
+        when:
+        lists.one = items(item('a', 'Original'))
+        parents.refresh()
+
+        then:
+        ids(field) == ['a']
+        edit(field, 'a').text == 'Original'
+
+        where:
+        completion   | expectedIds  | expectedText
+        'Cancel'     | ['a']        | 'Original'
+        'reflection' | ['new', 'a'] | 'Edited'
+    }
+
+    def 'an empty rejection retains the same draft for retry'() {
+        given:
+        def field = editor { changes ->
+            submissions << changes.a
+            submissions.size() == 1 ? '' : null
+        }
+        edit(field, 'a').text = 'Retry'
+
+        expect:
+        !field.apply()
+        field.children[1].text.toString() == 'Changes rejected.'
+        edit(field, 'a').text == 'Retry'
+        field.apply()
+        field.apply()
+        submissions == ['Retry', 'Retry']
 
         cleanup:
         field?.dispose()

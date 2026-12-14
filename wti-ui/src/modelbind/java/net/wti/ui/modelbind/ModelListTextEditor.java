@@ -36,17 +36,18 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
     private final TextButton addButton;
     private final List<M> order = new ArrayList<>();
     private Map<String, String> baseline = Collections.emptyMap();
+    private Map<String, String> sourceBeforeDeferredApply;
     private ModelList<M> source;
     private boolean disposed;
     private boolean submitting;
     private boolean reboundDuringSubmit;
 
     /// Create supplies a fresh keyed member for Add. Submit receives an immutable,
-    /// ordered ID-to-text snapshot. Return a validation message to retain the draft,
-    /// or null for acceptance. A changed source or a call to setList during
+    /// ordered ID-to-text snapshot. Only null accepts the draft. Every non-null
+    /// result rejects it. A changed source or a call to setList during
     /// submission supplies the authoritative result. Call setList explicitly
     /// when normalization restores the previous value or replaces the container.
-    /// Otherwise reflection is deferred. The submitted draft stays visible and
+    /// Otherwise reflection is deferred. Unchanged refreshes preserve the draft and
     /// further edits cannot be submitted until the source catches up or Cancel
     /// reloads it. The host owns persistence.
     public ModelListTextEditor(final Skin skin, final Function<M, String> text, final Supplier<M> create,
@@ -92,7 +93,14 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
         source = list;
         if (submitting) {
             reboundDuringSubmit = true;
-        } else if (same(draft(), baseline)) {
+            return;
+        }
+        // Parent refreshes may repeat the pre-submit source with new model instances.
+        if (sourceBeforeDeferredApply != null && same(latest, sourceBeforeDeferredApply)) {
+            return;
+        }
+        sourceBeforeDeferredApply = null;
+        if (same(draft(), baseline)) {
             reset(latest);
         }
     }
@@ -124,11 +132,12 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
             error.setText("List changed. Cancel to reload.");
             return false;
         }
+        sourceBeforeDeferredApply = null;
         submitting = true;
         try {
             final String message = submit.apply(Collections.unmodifiableMap(current));
-            if (message != null && !message.isEmpty()) {
-                error.setText(message);
+            if (message != null) {
+                error.setText(message.isEmpty() ? "Changes rejected." : message);
                 return false;
             }
             if (!disposed) {
@@ -136,7 +145,7 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
                 if (reboundDuringSubmit || !same(reflected, baseline)) {
                     reset(reflected);
                 } else {
-                    // An unchanged source cannot yet confirm the new draft.
+                    sourceBeforeDeferredApply = baseline;
                     baseline = current;
                     error.setText("");
                 }
@@ -199,6 +208,7 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
         for (final Actor row : rows.getView().getChildren()) {
             input(row).setText(latest.get(row.getName()));
         }
+        sourceBeforeDeferredApply = null;
         baseline = latest;
         error.setText("");
     }
@@ -302,6 +312,7 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
             rows.dispose();
             order.clear();
             source = null;
+            sourceBeforeDeferredApply = null;
             baseline = Collections.emptyMap();
         }
     }
