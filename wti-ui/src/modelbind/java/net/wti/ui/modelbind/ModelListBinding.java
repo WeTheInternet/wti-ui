@@ -9,6 +9,7 @@ import xapi.model.api.ModelList;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -26,7 +27,7 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
     private final BiConsumer<R, M> update;
     private final Consumer<R> release;
     private final Map<String, Row> rows = new LinkedHashMap<>();
-    private ModelList<M> source;
+    private Iterable<M> source;
     private Do unsubscribe = Do.NOTHING;
     private boolean changed;
     private boolean disposed;
@@ -67,6 +68,16 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
 
     /// Replace the observed list, or pass null to unbind and remove all rows.
     public void setList(final ModelList<M> list) {
+        bind(list, list);
+    }
+
+    /// Editor-owned order. The caller resubmits on structural changes. Member
+    /// observation and actor lifetime are identical to a live ModelList binding.
+    void setDraftOrder(final List<M> order) {
+        bind(order, null);
+    }
+
+    private void bind(final Iterable<M> list, final ModelList<M> observed) {
         if (disposed) {
             throw new IllegalStateException("Binding is disposed");
         }
@@ -74,7 +85,7 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
         if (source != list) {
             unsubscribe.done();
             source = list;
-            unsubscribe = list == null ? Do.NOTHING : list.onGlobalChange((name, before, after) -> changed = true);
+            unsubscribe = observed == null ? Do.NOTHING : observed.onGlobalChange((name, before, after) -> changed = true);
         }
         reconcile(snapshot, false);
     }
@@ -85,9 +96,9 @@ public final class ModelListBinding<M extends Model, R extends Actor> implements
         reconcile(snapshot(source), true);
     }
 
-    private Map<String, M> snapshot(final ModelList<M> list) {
+    private Map<String, M> snapshot(final Iterable<M> list) {
         final Map<String, M> snapshot = new LinkedHashMap<>();
-        if (list != null && list.getModels() != null) {
+        if (list != null && (!(list instanceof ModelList) || ((ModelList<?>) list).getModels() != null)) {
             for (final M model : list) {
                 final String id = identity.apply(model);
                 if (id == null || id.isEmpty() || snapshot.put(id, model) != null) {
