@@ -537,6 +537,95 @@ class ModelListTextEditorSpec extends Specification {
         field?.dispose()
     }
 
+    def 'Cancel during #outcome reloads the final source after the callback'() {
+        given:
+        def during = []
+        ModelListTextEditor field
+        field = editor { changes ->
+            submissions << changes.a
+            if (submissions.size() == 1) {
+                if (outcome == 'normalization before Cancel') {
+                    field.setList(items(item('a', 'Normalized')))
+                }
+                field.cancel()
+                during << edit(field, 'a').text
+                if (outcome == 'normalization after Cancel') {
+                    field.setList(items(item('a', 'Normalized')))
+                }
+                return message
+            }
+            null
+        }
+        def input = edit(field, 'a')
+        input.text = 'Proposed'
+
+        when:
+        def result = field.apply()
+
+        then:
+        result == (message == null)
+        input.text == expected
+        field.apply()
+        submissions == ['Proposed']
+        during == ['Proposed']
+        field.children[1].text.toString().empty
+
+        when:
+        input.text = 'Next'
+
+        then:
+        field.apply()
+        input.text == 'Next'
+        submissions == ['Proposed', 'Next']
+
+        cleanup:
+        field?.dispose()
+
+        where:
+        outcome                       | message  | expected
+        'acceptance'                  | null     | 'Original'
+        'normalization before Cancel' | null     | 'Normalized'
+        'normalization after Cancel'  | null     | 'Normalized'
+        'rejection'                   | 'Denied' | 'Original'
+    }
+
+    def 'Cancel survives a throwing callback and releases the guard for the next edit'() {
+        given:
+        ModelListTextEditor field
+        field = editor { changes ->
+            submissions << changes.a
+            if (submissions.size() == 1) {
+                field.cancel()
+                field.setList(items(item('a', 'Latest')))
+                throw new IllegalStateException('Host failure')
+            }
+            null
+        }
+        def input = edit(field, 'a')
+        input.text = 'Proposed'
+
+        when:
+        field.apply()
+
+        then:
+        def error = thrown(IllegalStateException)
+        error.message == 'Host failure'
+        input.text == 'Latest'
+        field.apply()
+        submissions == ['Proposed']
+
+        when:
+        input.text = 'Next'
+
+        then:
+        field.apply()
+        input.text == 'Next'
+        submissions == ['Proposed', 'Next']
+
+        cleanup:
+        field?.dispose()
+    }
+
     private ModelListTextEditor editor(Closure submit) {
         def field = new ModelListTextEditor(skin, { it.title }, { item('new') }, submit)
         field.setList(items(item('a', 'Original')))

@@ -41,6 +41,7 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
     private boolean disposed;
     private boolean submitting;
     private boolean reboundDuringSubmit;
+    private boolean cancelAfterSubmit;
 
     /// Create supplies a fresh keyed member for Add. Submit receives an immutable,
     /// ordered ID-to-text snapshot. Only null accepts the draft. Every non-null
@@ -106,7 +107,14 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
     }
 
     /// Discard pending edits, additions, removals and moves.
+    /// During submission, reload the final source once the callback exits, including
+    /// any normalization. Cancel controls the displayed draft and baseline while
+    /// Apply still reports the callback's acceptance, rejection or exception.
     public void cancel() {
+        if (submitting) {
+            cancelAfterSubmit = true;
+            return;
+        }
         if (!disposed) {
             final boolean focused = getStage() != null && getStage().getKeyboardFocus() != null
                     && getStage().getKeyboardFocus().isDescendantOf(this);
@@ -136,6 +144,9 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
         submitting = true;
         try {
             final String message = submit.apply(Collections.unmodifiableMap(current));
+            if (cancelAfterSubmit) {
+                return message == null;
+            }
             if (message != null) {
                 error.setText(message.isEmpty() ? "Changes rejected." : message);
                 return false;
@@ -154,6 +165,10 @@ public final class ModelListTextEditor<M extends Model> extends Table implements
         } finally {
             reboundDuringSubmit = false;
             submitting = false;
+            if (cancelAfterSubmit) {
+                cancelAfterSubmit = false;
+                cancel();
+            }
         }
     }
 
