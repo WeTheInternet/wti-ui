@@ -1,5 +1,6 @@
 plugins {
     id	"java-library"
+    id	"groovy"
     id	"maven-publish"
 }
 // GenStart net.wti.gradle.settings.plugin.XapiSettingsPlugin
@@ -18,8 +19,11 @@ main.resources.setSrcDirs([]);
 test.java.setSrcDirs([]);
 test.resources.setSrcDirs([]);
 main.java.srcDir("$rootDir/wti-ui/src/modelbind/java")
+test.groovy.srcDir("$rootDir/wti-ui/src/modelbindTest/groovy")
 
 dependencies {
+    testImplementation libs.spock
+    testImplementation libs.xapi.model.jre
     api project(path: ":wti-ui-form")
 }
 
