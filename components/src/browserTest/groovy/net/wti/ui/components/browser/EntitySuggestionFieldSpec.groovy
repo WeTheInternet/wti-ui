@@ -199,6 +199,47 @@ class EntitySuggestionFieldSpec extends Specification {
         picker.children[1].children.size == 0
     }
 
+    def 'disabling a highlighted choice requires a fresh selection after unlock'() {
+        when:
+        stage.keyTyped('b' as char)
+        press(Keys.DOWN)
+        picker.textField.disabled = true
+        picker.textField.disabled = false
+        press(Keys.ENTER)
+
+        then:
+        commits.empty
+        picker.selectedEntity == 'alpha'
+        picker.textField.text == 'alpha'
+        picker.children[1].children.size == 0
+
+        when:
+        stage.keyTyped('b' as char)
+        press(Keys.DOWN)
+        press(Keys.ENTER)
+
+        then:
+        commits == ['beta']
+    }
+
+    def 'a pointer held through disable and re-enable cannot commit the old suggestion'() {
+        when:
+        stage.keyTyped('e' as char)
+        picker.validate()
+        def row = picker.children[1].children[1] as Label
+        def point = row.localToStageCoordinates(new Vector2(4, 4))
+        stage.touchDown((int) point.x, (int) point.y, 0, Input.Buttons.LEFT)
+        picker.textField.disabled = true
+        picker.textField.disabled = false
+        stage.touchUp((int) point.x, (int) point.y, 0, Input.Buttons.LEFT)
+
+        then:
+        commits.empty
+        picker.selectedEntity == 'alpha'
+        picker.textField.text == 'alpha'
+        picker.children[1].children.size == 0
+    }
+
     def 'tap commits the touched match on release while input keeps focus'() {
         when:
         stage.keyTyped('e' as char)
