@@ -113,6 +113,74 @@ class ChecklistTreeViewSpec extends Specification {
         value.children*.title == labels
     }
 
+    @spock.lang.Unroll
+    def 'prefix #transition retains the exact #state note editor and receipt'() {
+        given:
+        skin.add('default', new TextField.TextFieldStyle(skin.get(Label.LabelStyle).font,
+                com.badlogic.gdx.graphics.Color.WHITE, null, null, null))
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes)
+        def root = snapshot('packing').root
+        def rows = { boolean grouped ->
+            def first = new ChecklistSnapshot.Entry('first', 'live-first', 'Errands: First', null,
+                    1, null, false, false, 'member-first')
+            def other = new ChecklistSnapshot.Entry('other', 'live-other', grouped ? 'Errands: Other' : 'Other',
+                    null, 1, null, false, false, 'member-other')
+            new ChecklistSnapshot(root, [first, other], true)
+        }
+        def find = { String name -> actors(view).find { it.name == name } }
+        def receipt = [:]
+        view.setGoal('packing', rows(transition == 'split'))
+        def row = find('actions:task:first').parent
+
+        when:
+        find('actions:task:first').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'member-first', _) >> { String r, String m, java.util.function.Consumer done ->
+            done.accept(new ChecklistTreeView.NoteResult(0L, [], null))
+        }
+
+        when:
+        def draft = find('quest-note-text')
+        draft.text = 'Retain this exact draft'
+        draft.fire(new ChangeListener.ChangeEvent())
+        if (state == 'pending') {
+            actors(row).find { it instanceof TextButton && it.text.toString() == 'Add note' }
+                    .fire(new ChangeListener.ChangeEvent())
+        }
+        view.setGoal('packing', rows(transition == 'join'))
+
+        then:
+        (state == 'pending' ? 1 : 0) * notes.append('packing', 'member-first', 0L, _, 'Retain this exact draft', _) >> {
+            String r, String m, long rev, String operation, String text, java.util.function.Consumer done ->
+                receipt.attempt = operation
+                receipt.callback = done
+        }
+        0 * notes._
+        find('actions:task:first').parent.is(row)
+        find('quest-note-text').is(draft)
+        draft.text == 'Retain this exact draft'
+        intents.empty
+
+        when:
+        receipt.callback?.accept(new ChecklistTreeView.NoteResult(1L,
+                [new ChecklistTreeView.NoteItem('first-note', 1L, 'Retain this exact draft')], null, receipt.attempt))
+
+        then:
+        0 * notes._
+        draft.text == (state == 'pending' ? '' : 'Retain this exact draft')
+        find('actions:task:first').parent.is(row)
+        intents.empty
+
+        where:
+        transition | state
+        'split'    | 'dirty'
+        'split'    | 'pending'
+        'join'     | 'dirty'
+        'join'     | 'pending'
+    }
+
     def 'configured slots retain failed first root ahead of later arrivals and a successful retry'() {
         when:
         view.setGoalOrder(['morning', 'outing'])
@@ -197,6 +265,37 @@ class ChecklistTreeViewSpec extends Specification {
         then:
         intents == ['a-task']
     }
+    def 'compatibility constructor does not unlock Notes; authored ID and containing root reach the transport'() {
+        given:
+        def calls = []
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def old = snapshot('packing')
+        view.setGoal('packing', old)
+        def action = { actors(view).find { it instanceof TextButton && it.name?.startsWith('open:') } }
+
+        when:
+        action().fire(new ChangeListener.ChangeEvent())
+
+        then:
+        old.children.first().memberId == null
+        action().disabled
+        0 * notes._
+
+        when:
+        def child = new ChecklistSnapshot.Entry('same-definition', 'placement-live', 'Water', null,
+                1, null, false, false, 'authored-water-slot')
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes)
+        view.setGoal('packing', new ChecklistSnapshot(old.root,[child],true))
+        actors(view).find { it instanceof TextButton && it.name == 'actions:task:same-definition' }
+                .fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'authored-water-slot', _)
+        0 * notes._
+        intents.empty
+    }
+
     def 'read only checkbox cannot dispatch writes even when a change event is delivered'() {
         given:
         view.setGoal('a', snapshot('a', false, false))
