@@ -331,10 +331,10 @@ final class ChecklistNoteRow extends Table {
             if (chrome==null) saved.add(label("Saved notes")).growX().minWidth(0).row();
             if(count==0) saved.add(label("No notes yet.")).growX().minWidth(0).row();
             for(final ChecklistTreeView.NoteItem item:result.notes) {
-                final Label value=label(item.text);
+                final Actor value=chrome==null ? label(item.text) : new NoteSummaryButton(item.text,getSkin());
                 value.setName("quest-saved-note:"+item.id);
                 final Table line=new Table(getSkin());
-                final Cell<Actor> noteSlot=line.add((Actor)value).growX().minWidth(0).padBottom(8);
+                final Cell<Actor> noteSlot=line.add(value).growX().minWidth(0).padBottom(8);
                 final EntryActions actions=new EntryActions(item, noteSlot, value);
                 final TextButton overflow=button("...",actions::openMenu);
                 overflow.setName("note-actions:"+item.id);
@@ -343,18 +343,22 @@ final class ChecklistNoteRow extends Table {
                 saved.add(actions.panel).growX().minWidth(0).row();
                 if (chrome==null) holdSavedNote(value,actions::openMenu);
                 else {
+                    value.addListener(new ChangeListener() {
+                        @Override public void changed(ChangeEvent event, Actor actor) {
+                            if (current(request)) actions.beginEdit();
+                        }
+                    });
                     value.addListener(new InputListener() {
                         @Override public boolean keyDown(InputEvent event,int key) {
-                            if (key!=Input.Keys.ENTER && key!=Input.Keys.NUMPAD_ENTER && key!=Input.Keys.F2)
-                                return false;
-                            if(current(request)) actions.beginEdit();
+                            if (key!=Input.Keys.F2) return false;
+                            if (current(request)) actions.beginEdit();
                             event.stop();
                             return true;
                         }
                     });
                     NoteTooltip.attach(value,getSkin(),"Edit note",false);
                 }
-                if (claimMenu != null) {
+                if (claimMenu != null && chrome==null) {
                     value.addListener(new ClickListener(Input.Buttons.LEFT) {
                         @Override public void clicked(InputEvent event,float x,float y) {
                             if(current(request))actions.beginEdit();
@@ -422,7 +426,7 @@ final class ChecklistNoteRow extends Table {
         private final class EntryActions {
             final ChecklistTreeView.NoteItem item;
             final Cell<Actor> noteSlot;
-            final Label savedText;
+            final Actor savedText;
             final Table panel=new Table(getSkin());
             final Label feedback=label("");
             String id, pendingText;
@@ -433,7 +437,7 @@ final class ChecklistNoteRow extends Table {
             boolean hasUncommittedEdit() {
                 return delete || retryOnly || conflict || edit!=null && !item.text.equals(edit.getText());
             }
-            EntryActions(ChecklistTreeView.NoteItem item, Cell<Actor> noteSlot, Label savedText) {
+            EntryActions(ChecklistTreeView.NoteItem item, Cell<Actor> noteSlot, Actor savedText) {
                 this.item=item;
                 this.noteSlot=noteSlot;
                 this.savedText=savedText;
