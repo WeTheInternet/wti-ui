@@ -161,7 +161,13 @@ final class ChecklistGoalView extends Table {
                 final String branch = first.getDefinitionKey();
                 final boolean open = branches.getOrDefault(branch, true);
                 final TextButton header = button((open ? "-  " : "+  ") + prefix, "branch:" + branch,
-                        () -> { branches.put(branch, !branches.getOrDefault(branch, true)); rebuild(); });
+                        () -> {
+                            for (final ChecklistNoteRow row : actionRows.values()) {
+                                if (!row.mayLeave()) return;
+                            }
+                            branches.put(branch, !branches.getOrDefault(branch, true));
+                            rebuild();
+                        });
                 header.getLabel().setWrap(true);
                 body.add(header).growX().minWidth(0).minHeight(48).padTop(4).row();
                 if (open) {

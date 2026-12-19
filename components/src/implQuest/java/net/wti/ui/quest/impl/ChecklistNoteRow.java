@@ -578,9 +578,12 @@ final class ChecklistNoteRow extends Table {
                     noteSlot.getTable().invalidateHierarchy();
                 }
                 if(chrome!=null)chrome.editButtons(null,null,null);
+                final boolean requiresReload=conflict||retryOnly;
+                edit=null;commit=cancel=null;trash=null;id=pendingText=null;
+                delete=retryOnly=conflict=false;
                 active=null;panel.clearChildren();panel.invalidateHierarchy();controls();
                 if(chrome!=null && getStage()!=null) getStage().setKeyboardFocus(savedText);
-                if(conflict||retryOnly){
+                if(requiresReload){
                     needsReload=true;
                     setStatus("Reload notes to check the current state.");
                     controls();
