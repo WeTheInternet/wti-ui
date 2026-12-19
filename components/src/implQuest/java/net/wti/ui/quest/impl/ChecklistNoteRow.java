@@ -161,6 +161,10 @@ final class ChecklistNoteRow extends Table {
         if (hold != null) {hold.cancel(); hold=null;}
     }
 
+    boolean hasOpenNotePanel() { return editorShown; }
+
+    CheckBox completionCheckbox() { return checkbox; }
+
     boolean mayLeave() {
         return currentComposer == null || currentComposer.mayLeave();
     }
