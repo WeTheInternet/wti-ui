@@ -230,6 +230,12 @@ final class ChecklistNoteRow extends Table {
     }
 
     private void openNote() {
+        if (claimNotes!=null) {
+            final Composer composer=new Composer();
+            composer.mount();
+            composer.loadNotes(true);
+            return;
+        }
         close(); editorShown=true;
         final int request=generation;
         final Label loading=label("Loading notes…");
@@ -238,14 +244,17 @@ final class ChecklistNoteRow extends Table {
         notes.load(root,member,result->{
             if(!current(request)){return;}
             if(result.error!=null){loading.setText(result.error);return;}
-            new Composer(result).show();
+            final Composer composer=new Composer();
+            composer.mount();
+            composer.install(result);
+            composer.controls();
         });
     }
 
     private final class Composer {
         private long revision;
         private String attemptId,attemptText;
-        private boolean loading, needsReload;
+        private boolean loading, openingRead, needsReload;
         private int count, request;
         private EntryActions active;
         private final Table saved=new Table(getSkin());
@@ -255,10 +264,7 @@ final class ChecklistNoteRow extends Table {
         private final TextButton addNote=button("Add note",this::submit);
         private final TextButton exit=button("Close",ChecklistNoteRow.this::close);
         private final TextButton reload=button("Reload notes",this::refresh);
-        private final ChecklistTreeView.NoteResult initial;
-        Composer(ChecklistTreeView.NoteResult initial){this.initial=initial;}
-
-        void show(){
+        void mount(){
             close();editorShown=true;request=generation;currentComposer=this;
             body.setName("quest-note-text");body.setMaxLength(4096);body.setPrefRows(3);
             status.setName("quest-note-status");
@@ -288,11 +294,11 @@ final class ChecklistNoteRow extends Table {
             body.addListener(new ChangeListener(){
                 @Override public void changed(ChangeEvent event,Actor actor){controls();}
             });
-            install(initial);controls();invalidateHierarchy();
+            invalidateHierarchy();
         }
 
         private boolean mayLeave() {
-            if (!loading && body.getText().isEmpty()
+            if ((!loading || openingRead) && body.getText().isEmpty()
                     && (active==null || !active.hasUncommittedEdit())) return true;
             setStatus(loading ? "Waiting for save…" : "Save or discard this draft first.");
             return false;
@@ -388,12 +394,16 @@ final class ChecklistNoteRow extends Table {
                 controls();
             });
         }
-        void refresh() {
+        void refresh() { loadNotes(false); }
+
+        private void loadNotes(final boolean first) {
             if(loading)return;
-            loading=true;controls();setStatus("Reloading notes…");
+            openingRead=first;
+            if(first)needsReload=true;
+            loading=true;controls();setStatus(first?"Loading notes…":"Reloading notes…");
             notes.load(root,member,result->{
                 if(!current(request)){return;}
-                loading=false;
+                loading=false;openingRead=false;
                 if(result.error!=null){setStatus(result.error);controls();return;}
                 install(result);needsReload=false;
                 if(attemptId!=null&&acknowledged(result,attemptId,attemptText)){
