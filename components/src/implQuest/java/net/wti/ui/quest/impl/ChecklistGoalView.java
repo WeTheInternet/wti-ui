@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -39,6 +40,8 @@ final class ChecklistGoalView extends Table {
     private Cell<?> retryCell;
     private boolean expanded = true, pending, loading, retryShown;
     private String error;
+    private String requestedDefinition, requestedLive;
+    private ChecklistNoteRow requestedRow;
 
     ChecklistGoalView(final Skin skin, final Consumer<String> complete) {
         this(skin, complete, null);
@@ -65,10 +68,35 @@ final class ChecklistGoalView extends Table {
         top().left();
     }
 
-    void setSnapshot(final ChecklistSnapshot value) { snapshot = value; render(); }
+    void setSnapshot(final ChecklistSnapshot value) {
+        snapshot = value;
+        render();
+        if (value == null || requestedRow == null) return;
+        final ChecklistSnapshot.Entry acknowledged = entries.get(requestedDefinition);
+        if (acknowledged != null && acknowledged.isComplete()
+                && Objects.equals(acknowledged.getLiveKey(), requestedLive)) {
+            final ChecklistNoteRow row = requestedRow;
+            clearRequestedFold();
+            // Only the row that requested the write may fold; a view replaced meanwhile is not its receipt.
+            if (row.getParent() != null && actionRows.get(acknowledged.getDefinitionKey()) == row) {
+                row.dismissForSwitch(); // Keep a note draft or write that began during completion.
+            }
+        }
+    }
+
+    private void clearRequestedFold() {
+        requestedDefinition = null;
+        requestedLive = null;
+        requestedRow = null;
+    }
+
     boolean isPending() { return pending; }
 
-    void setPending(final boolean value) { pending = value; render(); }
+    void setPending(final boolean value) {
+        pending = value;
+        if (!value) clearRequestedFold();
+        render();
+    }
     void setLoading(final boolean value) { loading = value; render(); }
     void setError(final String value) { error = value; render(); }
     boolean isExpanded() { return expanded; }
@@ -184,6 +212,13 @@ final class ChecklistGoalView extends Table {
                 final ChecklistSnapshot.Entry current = entries.get(key);
                 box.setChecked(current.isComplete());
                 if (box.isDisabled()) return;
+                final ChecklistNoteRow row = actionRows.get(key);
+                if (row != null && current.getMemberId() != null) {
+                    if (!row.mayLeave()) return;
+                    requestedDefinition = key;
+                    requestedLive = current.getLiveKey();
+                    requestedRow = row;
+                }
                 pending = true; updateState(); complete.accept(current.getLiveKey());
             }
         });
