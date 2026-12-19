@@ -16,11 +16,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** One acknowledged goal and its display branches. Save states update existing actors;
  * only changed membership, wording or explicit expansion changes rebuild the layout. */
 final class ChecklistGoalView extends Table {
     private final Consumer<String> complete;
+    private final ChecklistTreeView.Notes notes;
+    private final Consumer<ChecklistNoteRow> claimMenu;
+    private final Predicate<ChecklistNoteRow> claimNotes;
+    private final Map<String, ChecklistNoteRow> actionRows = new LinkedHashMap<>();
     private final Map<String, CheckBox> boxes = new LinkedHashMap<>();
     private final Map<String, ChecklistSnapshot.Entry> entries = new LinkedHashMap<>();
     private final Map<String, Boolean> branches = new LinkedHashMap<>();
@@ -36,7 +41,20 @@ final class ChecklistGoalView extends Table {
     private String error;
 
     ChecklistGoalView(final Skin skin, final Consumer<String> complete) {
-        super(skin); this.complete = complete;
+        this(skin, complete, null);
+    }
+
+    ChecklistGoalView(final Skin skin, final Consumer<String> complete, final ChecklistTreeView.Notes notes) {
+        this(skin, complete, notes, null, null);
+    }
+
+    ChecklistGoalView(final Skin skin, final Consumer<String> complete, final ChecklistTreeView.Notes notes,
+                      final Consumer<ChecklistNoteRow> claimMenu, final Predicate<ChecklistNoteRow> claimNotes) {
+        super(skin);
+        this.complete = complete;
+        this.notes = notes;
+        this.claimMenu = claimMenu;
+        this.claimNotes = claimNotes;
         normalStyle = skin.get(CheckBox.CheckBoxStyle.class);
         waitingStyle = new CheckBox.CheckBoxStyle(normalStyle);
         // Disable interaction while preserving acknowledged content contrast, rather than dimming every task.
@@ -48,6 +66,8 @@ final class ChecklistGoalView extends Table {
     }
 
     void setSnapshot(final ChecklistSnapshot value) { snapshot = value; render(); }
+    boolean isPending() { return pending; }
+
     void setPending(final boolean value) { pending = value; render(); }
     void setLoading(final boolean value) { loading = value; render(); }
     void setError(final String value) { error = value; render(); }
@@ -60,7 +80,7 @@ final class ChecklistGoalView extends Table {
             entries.put(snapshot.getRoot().getDefinitionKey(), snapshot.getRoot());
             for (final ChecklistSnapshot.Entry entry : snapshot.getChildren()) entries.put(entry.getDefinitionKey(), entry);
             for (final ChecklistSnapshot.Entry entry : entries.values()) {
-                next.add(entry.getDefinitionKey()); next.add(entry.getTitle());
+                next.add(entry.getDefinitionKey()); next.add(entry.getTitle()); next.add(entry.getMemberId());
             }
         }
         if (!next.equals(shape)) {
@@ -71,14 +91,17 @@ final class ChecklistGoalView extends Table {
     }
 
     private void layoutRows() {
-        clearChildren(); boxes.clear(); titles.clear(); toggle = null; retry = null; count = null; placeholder = null;
+        clearChildren(); boxes.clear(); titles.clear(); actionRows.clear(); toggle = null; retry = null; count = null; placeholder = null;
         if (snapshot == null) {
             placeholder = new Label("", getSkin()); placeholder.setWrap(true);
             add(placeholder).growX().minWidth(0).minHeight(48).row();
         } else if (snapshot.getChildren().isEmpty()) {
-            add(check(snapshot.getRoot(), snapshot.getRoot().getTitle())).growX().minWidth(0).minHeight(48).row();
+            add(task(snapshot.getRoot(), snapshot.getRoot().getTitle())).growX().minWidth(0).minHeight(48).row();
         } else {
             toggle = button("", "goal:" + snapshot.getRoot().getDefinitionKey(), () -> {
+                if (expanded) {
+                    for (final ChecklistNoteRow row : actionRows.values()) if (!row.mayLeave()) return;
+                }
                 expanded = !expanded; rebuild();
             });
             toggle.getLabel().setWrap(true);
@@ -103,7 +126,7 @@ final class ChecklistGoalView extends Table {
             int end = i + 1;
             if (!prefix.isEmpty()) while (end < children.size() && prefix.equals(prefix(children.get(end).getTitle()))) end++;
             if (end == i + 1) {
-                body.add(check(first, first.getTitle())).growX().minWidth(0).minHeight(48).padTop(4).row();
+                body.add(task(first, first.getTitle())).growX().minWidth(0).minHeight(48).padTop(4).row();
             } else {
                 // Contiguous legacy "Parent: item" labels become display branches in source order.
                 // This neither edits definitions nor invents nested progress/assignment identities.
@@ -117,7 +140,7 @@ final class ChecklistGoalView extends Table {
                     final Table nested = new Table(getSkin());
                     for (int j = i; j < end; j++) {
                         final ChecklistSnapshot.Entry entry = children.get(j);
-                        nested.add(check(entry, entry.getTitle().substring(entry.getTitle().indexOf(": ") + 2)))
+                        nested.add(task(entry, entry.getTitle().substring(entry.getTitle().indexOf(": ") + 2)))
                                 .growX().minWidth(0).minHeight(48).padTop(4).row();
                     }
                     body.add(nested).growX().minWidth(0).padLeft(20).row();
@@ -135,6 +158,19 @@ final class ChecklistGoalView extends Table {
     }
 
     private void rebuild() { shape = null; render(); }
+
+    private Actor task(final ChecklistSnapshot.Entry entry, final String title) {
+        final CheckBox checkbox = check(entry, title);
+        if (claimMenu != null) {
+            final ChecklistNoteRow actions = new ChecklistNoteRow(getSkin(), checkbox,
+                    snapshot.getRoot().getDefinitionKey(), entry.getMemberId(), notes, null, claimMenu, claimNotes);
+            actionRows.put(entry.getDefinitionKey(), actions);
+            return actions;
+        }
+        if (notes == null) return checkbox;
+        return new ChecklistNoteRow(getSkin(), checkbox, snapshot.getRoot().getDefinitionKey(),
+                entry.getMemberId(), notes);
+    }
 
     private CheckBox check(final ChecklistSnapshot.Entry entry, final String title) {
         final String key = entry.getDefinitionKey();
@@ -168,7 +204,10 @@ final class ChecklistGoalView extends Table {
                 final CheckBox box = row.getValue();
                 final CheckBox.CheckBoxStyle style = (pending || loading) && !entry.isComplete() ? waitingStyle : normalStyle;
                 if (box.getStyle() != style) box.setStyle(style);
-                box.setText(titles.get(row.getKey()) + (entry.getQuantity() > 1 ? " x " + entry.getQuantity() : ""));
+                final String title = titles.get(row.getKey()) + (entry.getQuantity() > 1 ? " x " + entry.getQuantity() : "");
+                final ChecklistNoteRow actions = actionRows.get(row.getKey());
+                if (actions == null) box.setText(title);
+                else actions.title(title);
                 box.setChecked(entry.isComplete());
                 final boolean active = entry.getStatus() == null || entry.getStatus() == QuestStatus.ACTIVE;
                 box.setDisabled(loading || complete == null || pending || entry.isComplete()
