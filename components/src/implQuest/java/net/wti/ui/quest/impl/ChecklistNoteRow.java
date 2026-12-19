@@ -48,7 +48,7 @@ final class ChecklistNoteRow extends Table {
         attached = mounted == null ? () -> getStage() != null : mounted;
         this.checkbox = checkbox; this.root = root; this.member = member; this.notes = notes;
         detail = new Table(skin);
-        overflowDetail = claimMenu == null ? null : new Table(skin);
+        overflowDetail = claimMenu == null || claimNotes != null ? null : new Table(skin);
         if (claimMenu != null) {
             final Table targets = new Table(skin);
             checkbox.setText("");
@@ -58,36 +58,38 @@ final class ChecklistNoteRow extends Table {
             title.setDisabled(!canOpen());
             title.getLabel().setAlignment(com.badlogic.gdx.utils.Align.left);
             targets.add(title).growX().minWidth(0).minHeight(48);
-            final TextButton overflow = button("...", this::menu);
-            overflow.setName("actions:" + checkbox.getName());
-            overflow.setDisabled(!canOpen());
-            targets.add(overflow).minSize(48);
-            targets.addCaptureListener(new InputListener() {
-                private int contextPointer = -1;
-                @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                    if (button != Input.Buttons.RIGHT || !canOpen()) return false;
-                    contextPointer = pointer;
-                    event.stop();
-                    return true;
-                }
-                @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
-                    if (pointer != contextPointer || button != Input.Buttons.RIGHT) return;
-                    contextPointer = -1;
-                    if (!event.isTouchFocusCancel() && targets.hit(x, y, true) != null) menu();
-                    event.stop();
-                }
-                @Override public boolean keyDown(InputEvent event, int key) {
-                    if (!canOpen() || (key != Input.Keys.MENU && !(key == Input.Keys.F10
-                            && com.badlogic.gdx.Gdx.input != null
-                            && (com.badlogic.gdx.Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-                            || com.badlogic.gdx.Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT))))) return false;
-                    menu();
-                    event.stop();
-                    return true;
-                }
-            });
+            if (overflowDetail != null) {
+                final TextButton overflow = button("...", this::menu);
+                overflow.setName("actions:" + checkbox.getName());
+                overflow.setDisabled(!canOpen());
+                targets.add(overflow).minSize(48);
+                targets.addCaptureListener(new InputListener() {
+                    private int contextPointer = -1;
+                    @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
+                        if (button != Input.Buttons.RIGHT || !canOpen()) return false;
+                        contextPointer = pointer;
+                        event.stop();
+                        return true;
+                    }
+                    @Override public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
+                        if (pointer != contextPointer || button != Input.Buttons.RIGHT) return;
+                        contextPointer = -1;
+                        if (!event.isTouchFocusCancel() && targets.hit(x, y, true) != null) menu();
+                        event.stop();
+                    }
+                    @Override public boolean keyDown(InputEvent event, int key) {
+                        if (!canOpen() || (key != Input.Keys.MENU && !(key == Input.Keys.F10
+                                && com.badlogic.gdx.Gdx.input != null
+                                && (com.badlogic.gdx.Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+                                || com.badlogic.gdx.Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT))))) return false;
+                        menu();
+                        event.stop();
+                        return true;
+                    }
+                });
+            }
             add(targets).growX().minWidth(0).row();
-            add(overflowDetail).growX().minWidth(0).row();
+            if(overflowDetail!=null)add(overflowDetail).growX().minWidth(0).row();
             add(detail).growX().minWidth(0).row();
             return;
         }
@@ -127,8 +129,8 @@ final class ChecklistNoteRow extends Table {
     private void openEligibleItem() {
         if (!canOpen()) return;
         if (editorShown) {closeFromTitle();return;}
-        if (!claimNotes.test(this)) return;
-        claimMenu.accept(this);
+        if (claimNotes!=null && !claimNotes.test(this)) return;
+        if (overflowDetail!=null) claimMenu.accept(this);
         openNote();
     }
 
@@ -172,7 +174,11 @@ final class ChecklistNoteRow extends Table {
     }
 
     private void closeFromTitle() {
-        if (dismissForSwitch() && title!=null && getStage()!=null) getStage().setKeyboardFocus(title);
+        if (dismissForSwitch()) {
+            if(title!=null && getStage()!=null)getStage().setKeyboardFocus(title);
+        } else if(currentComposer!=null && overflowDetail==null) {
+            currentComposer.refocusDraft();
+        }
     }
 
     private void close() {
@@ -193,7 +199,7 @@ final class ChecklistNoteRow extends Table {
 
     private void menu() {
         if (claimMenu != null) {
-            if (!canOpen()) return;
+            if (overflowDetail==null || !canOpen()) return;
             if (menuShown) { dismissMenu(); return; }
             claimMenu.accept(this);
             menuShown = true;
@@ -290,6 +296,13 @@ final class ChecklistNoteRow extends Table {
                     && (active==null || !active.hasUncommittedEdit())) return true;
             setStatus(loading ? "Waiting for save…" : "Save or discard this draft first.");
             return false;
+        }
+
+        private void refocusDraft() {
+            if (loading || getStage()==null) return;
+            final TextArea input=active==null ? body : active.edit;
+            if(input!=null && !input.isDisabled() && input.getStage()==getStage())
+                getStage().setKeyboardFocus(input);
         }
 
         private void cancelDraft() {
