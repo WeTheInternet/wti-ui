@@ -28,6 +28,7 @@ final class ChecklistNoteRow extends Table {
     private int generation;
     private boolean menuShown, editorShown;
     private final java.util.function.BooleanSupplier attached;
+    private final java.util.function.BooleanSupplier retained;
 
     ChecklistNoteRow(final Skin skin, final CheckBox checkbox, final String root, final String member,
                      final ChecklistTreeView.Notes notes) {
@@ -45,7 +46,8 @@ final class ChecklistNoteRow extends Table {
         super(skin);
         this.claimMenu = claimMenu;
         this.claimNotes = claimNotes;
-        attached = mounted == null ? () -> getStage() != null : mounted;
+        retained = mounted == null ? () -> true : mounted;
+        attached = () -> getStage()!=null && retained.getAsBoolean();
         this.checkbox = checkbox; this.root = root; this.member = member; this.notes = notes;
         detail = new Table(skin);
         overflowDetail = claimMenu == null || claimNotes != null ? null : new Table(skin);
@@ -163,7 +165,7 @@ final class ChecklistNoteRow extends Table {
 
     boolean reloadIfOpen() {
         if (!editorShown) return false;
-        if (currentComposer!=null && mayLeave() && currentComposer.active==null) currentComposer.refresh();
+        if (currentComposer!=null) currentComposer.refresh();
         return true;
     }
 
@@ -242,7 +244,7 @@ final class ChecklistNoteRow extends Table {
         detail.add(loading).growX().minWidth(0).row();
         detail.add(button("Close",this::close)).growX().minWidth(0).minHeight(48).row();
         notes.load(root,member,result->{
-            if(!current(request)){return;}
+            if(!ownsRequest(request)){return;}
             if(result.error!=null){loading.setText(result.error);return;}
             final Composer composer=new Composer();
             composer.mount();
@@ -254,6 +256,7 @@ final class ChecklistNoteRow extends Table {
     private final class Composer {
         private long revision;
         private String attemptId,attemptText;
+        private Object readTicket;
         private boolean loading, openingRead, needsReload;
         private int count, request;
         private EntryActions active;
@@ -380,7 +383,7 @@ final class ChecklistNoteRow extends Table {
             final String id=attemptId;
             loading=true;controls();setStatus("Adding note…");
             notes.append(root,member,revision,id,draft,result->{
-                if(!current(request))return;
+                if(!ownsRequest(request)||currentComposer!=this||!loading||!id.equals(attemptId))return;
                 loading=false;
                 if(result.error==null&&(id.equals(result.operation)||acknowledged(result,id,draft))){
                     install(result);body.setText("");attemptId=null;attemptText=null;needsReload=false;
@@ -394,15 +397,19 @@ final class ChecklistNoteRow extends Table {
                 controls();
             });
         }
-        void refresh() { loadNotes(false); }
+        // A refresh is a read, not permission to navigate away or discard an unsent add.
+        void refresh() { if (active==null && !loading) loadNotes(false); }
 
         private void loadNotes(final boolean first) {
             if(loading)return;
             openingRead=first;
             if(first)needsReload=true;
             loading=true;controls();setStatus(first?"Loading notes…":"Reloading notes…");
+            final Object ticket=new Object();
+            readTicket=ticket;
             notes.load(root,member,result->{
-                if(!current(request)){return;}
+                if(!ownsRequest(request)||currentComposer!=this||readTicket!=ticket)return;
+                readTicket=null;
                 loading=false;openingRead=false;
                 if(result.error!=null){setStatus(result.error);controls();return;}
                 install(result);needsReload=false;
@@ -551,7 +558,8 @@ final class ChecklistNoteRow extends Table {
                 if(edit!=null)edit.setDisabled(true);
                 feedback.setText(delete?"Deleting note…":"Saving edit…");
                 notes.change(root,member,item.revision,operation,item.id,body,delete,result->{
-                    if(!current(request)||active!=this){return;}
+                    if(!ownsRequest(request)||currentComposer!=Composer.this||active!=this
+                            ||!loading||!operation.equals(id))return;
                     loading=false;
                     if(result.error==null&&operation.equals(result.operation)){
                         clearEditorFocus();
@@ -636,7 +644,11 @@ final class ChecklistNoteRow extends Table {
             private void stop(){pointer=-1;if(hold!=null){hold.cancel();hold=null;}}
         });
     }
-    private boolean current(int value) {return generation == value && attached.getAsBoolean();}
+    private boolean ownsRequest(int value) {
+        return generation==value && retained.getAsBoolean();
+    }
+
+    private boolean current(int value) {return ownsRequest(value) && attached.getAsBoolean();}
     private Label label(String s) {final Label out=new Label(s,getSkin());out.setWrap(true);return out;}
     private TextButton button(String text,Runnable run) {
         final TextButton out=new TextButton(text,getSkin());
