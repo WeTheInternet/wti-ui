@@ -2,6 +2,7 @@ package net.wti.ui.quest.impl;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
@@ -123,7 +124,8 @@ final class ChecklistNoteRow extends Table {
         });
     }
     void title(final String value) {
-        title.setText(value);
+        if (title==null) checkbox.setText(value);
+        else title.setText(value);
     }
 
     private boolean canOpen() { return notes != null && member != null; }
@@ -316,8 +318,11 @@ final class ChecklistNoteRow extends Table {
 
         private void cancelDraft() {
             if (loading) return;
+            final Stage stage=getStage();
+            final boolean restoreFocus=stage!=null && stage.getKeyboardFocus()==body;
             body.setText("");attemptId=null;attemptText=null;
             chrome.showForm(false);setStatus("");controls();
+            if (restoreFocus && stage.getKeyboardFocus()==null) chrome.focusAdd();
         }
 
         private void setStatus(final String text) {
@@ -571,6 +576,7 @@ final class ChecklistNoteRow extends Table {
                     if(!ownsRequest(request)||currentComposer!=Composer.this||active!=this
                             ||!loading||!operation.equals(id))return;
                     loading=false;
+                    if ("Waiting for save…".contentEquals(status.getText())) setStatus("");
                     if(result.error==null&&operation.equals(result.operation)){
                         clearEditorFocus();
                         if(chrome!=null) chrome.editButtons(null,null,null);

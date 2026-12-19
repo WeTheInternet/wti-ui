@@ -64,6 +64,11 @@ final class NotePanelChrome {
         if (value && stage!=null) stage.setKeyboardFocus(body);
     }
 
+    void focusAdd() {
+        final Stage stage=unfold.getStage();
+        if (stage!=null && !unfold.isDisabled()) stage.setKeyboardFocus(unfold);
+    }
+
     void apply(boolean blocked, boolean canAdd, boolean canSubmit, boolean pending, boolean editing) {
         unfold.setDisabled(blocked || !canAdd || formSlot.getActor()!=null);
         reload.setDisabled(blocked);

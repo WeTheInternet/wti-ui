@@ -13,6 +13,8 @@ import net.wti.quest.api.QuestStatus;
 import net.wti.ui.controls.focus.KeyboardFocusScope;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -20,7 +22,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** One acknowledged goal and its display branches. Save states update existing actors;
- * only changed membership, wording or explicit expansion changes rebuild the layout. */
+ * only changed membership, branch boundaries or explicit expansion changes rebuild the layout. */
 final class ChecklistGoalView extends Table {
     private final Consumer<String> complete;
     private final ChecklistTreeView.Notes notes;
@@ -30,7 +32,8 @@ final class ChecklistGoalView extends Table {
     private final Map<String, CheckBox> boxes = new LinkedHashMap<>();
     private final Map<String, ChecklistSnapshot.Entry> entries = new LinkedHashMap<>();
     private final Map<String, Boolean> branches = new LinkedHashMap<>();
-    private final Map<String, String> titles = new LinkedHashMap<>();
+    private final Set<String> nestedTitles = new HashSet<>();
+    private final Map<String, TextButton> branchHeaders = new LinkedHashMap<>();
     private final Label status;
     private final CheckBox.CheckBoxStyle normalStyle, waitingStyle;
     private ChecklistSnapshot snapshot;
@@ -107,8 +110,14 @@ final class ChecklistGoalView extends Table {
         if (snapshot != null) {
             entries.put(snapshot.getRoot().getDefinitionKey(), snapshot.getRoot());
             for (final ChecklistSnapshot.Entry entry : snapshot.getChildren()) entries.put(entry.getDefinitionKey(), entry);
-            for (final ChecklistSnapshot.Entry entry : entries.values()) {
-                next.add(entry.getDefinitionKey()); next.add(entry.getTitle()); next.add(entry.getMemberId());
+            addIdentity(next,snapshot.getRoot());
+            final List<ChecklistSnapshot.Entry> children=snapshot.getChildren();
+            for (int start=0; start<children.size();) {
+                final int end=branchEnd(children,start);
+                // Track boundaries, not their labels. Renaming the whole group preserves its actors.
+                next.add(Integer.toString(end-start));
+                for (int i=start;i<end;i++) addIdentity(next,children.get(i));
+                start=end;
             }
         }
         if (!next.equals(shape)) {
@@ -118,13 +127,18 @@ final class ChecklistGoalView extends Table {
         updateState();
     }
 
+    private static void addIdentity(List<String> shape,ChecklistSnapshot.Entry entry) {
+        shape.add(entry.getDefinitionKey());
+        shape.add(entry.getMemberId());
+    }
+
     private void layoutRows() {
-        clearChildren(); boxes.clear(); titles.clear(); actionRows.clear(); toggle = null; retry = null; count = null; placeholder = null;
+        clearChildren(); boxes.clear(); nestedTitles.clear(); branchHeaders.clear(); actionRows.clear(); toggle = null; retry = null; count = null; placeholder = null;
         if (snapshot == null) {
             placeholder = new Label("", getSkin()); placeholder.setWrap(true);
             add(placeholder).growX().minWidth(0).minHeight(48).row();
         } else if (snapshot.getChildren().isEmpty()) {
-            add(task(snapshot.getRoot(), snapshot.getRoot().getTitle())).growX().minWidth(0).minHeight(48).row();
+            add(task(snapshot.getRoot(),false)).growX().minWidth(0).minHeight(48).row();
         } else {
             toggle = button("", "goal:" + snapshot.getRoot().getDefinitionKey(), () -> {
                 if (expanded) {
@@ -151,10 +165,9 @@ final class ChecklistGoalView extends Table {
         for (int i = 0; i < children.size();) {
             final ChecklistSnapshot.Entry first = children.get(i);
             final String prefix = prefix(first.getTitle());
-            int end = i + 1;
-            if (!prefix.isEmpty()) while (end < children.size() && prefix.equals(prefix(children.get(end).getTitle()))) end++;
+            final int end=branchEnd(children,i);
             if (end == i + 1) {
-                body.add(task(first, first.getTitle())).growX().minWidth(0).minHeight(48).padTop(4).row();
+                body.add(task(first,false)).growX().minWidth(0).minHeight(48).padTop(4).row();
             } else {
                 // Contiguous legacy "Parent: item" labels become display branches in source order.
                 // This neither edits definitions nor invents nested progress/assignment identities.
@@ -168,13 +181,14 @@ final class ChecklistGoalView extends Table {
                             branches.put(branch, !branches.getOrDefault(branch, true));
                             rebuild();
                         });
+                branchHeaders.put(branch,header);
                 header.getLabel().setWrap(true);
                 body.add(header).growX().minWidth(0).minHeight(48).padTop(4).row();
                 if (open) {
                     final Table nested = new Table(getSkin());
                     for (int j = i; j < end; j++) {
                         final ChecklistSnapshot.Entry entry = children.get(j);
-                        nested.add(task(entry, entry.getTitle().substring(entry.getTitle().indexOf(": ") + 2)))
+                        nested.add(task(entry,true))
                                 .growX().minWidth(0).minHeight(48).padTop(4).row();
                     }
                     body.add(nested).growX().minWidth(0).padLeft(20).row();
@@ -185,6 +199,15 @@ final class ChecklistGoalView extends Table {
         return body;
     }
 
+    private static int branchEnd(final List<ChecklistSnapshot.Entry> children, int start) {
+        final String label=prefix(children.get(start).getTitle());
+        int end=start+1;
+        if (!label.isEmpty()) {
+            while (end<children.size() && label.equals(prefix(children.get(end).getTitle()))) end++;
+        }
+        return end;
+    }
+
     private static String prefix(final String title) {
         if (title == null) return "";
         final int colon = title.indexOf(": ");
@@ -193,8 +216,9 @@ final class ChecklistGoalView extends Table {
 
     private void rebuild() { shape = null; render(); }
 
-    private Actor task(final ChecklistSnapshot.Entry entry, final String title) {
-        final CheckBox checkbox = check(entry, title);
+    private Actor task(final ChecklistSnapshot.Entry entry, final boolean nested) {
+        if (nested) nestedTitles.add(entry.getDefinitionKey());
+        final CheckBox checkbox = check(entry);
         if (claimMenu != null) {
             final ChecklistNoteRow actions = new ChecklistNoteRow(getSkin(), checkbox,
                     snapshot.getRoot().getDefinitionKey(), entry.getMemberId(), notes, null, claimMenu, claimNotes);
@@ -202,17 +226,19 @@ final class ChecklistGoalView extends Table {
             return actions;
         }
         if (notes == null) return checkbox;
-        return new ChecklistNoteRow(getSkin(), checkbox, snapshot.getRoot().getDefinitionKey(),
+        final ChecklistNoteRow row=new ChecklistNoteRow(getSkin(), checkbox, snapshot.getRoot().getDefinitionKey(),
                 entry.getMemberId(), notes);
+        actionRows.put(entry.getDefinitionKey(),row);
+        return row;
     }
 
-    private CheckBox check(final ChecklistSnapshot.Entry entry, final String title) {
+    private CheckBox check(final ChecklistSnapshot.Entry entry) {
         final String key = entry.getDefinitionKey();
         final CheckBox box = new CheckBox("", getSkin());
         box.setName("task:" + key); box.getLabel().setWrap(true);
         box.getLabelCell().growX().minWidth(0).padLeft(12); box.left();
         box.setProgrammaticChangeEvents(false);
-        boxes.put(key, box); titles.put(key, title);
+        boxes.put(key, box);
         box.addListener(new ChangeListener() {
             @Override public void changed(final ChangeEvent event, final Actor actor) {
                 final ChecklistSnapshot.Entry current = entries.get(key);
@@ -240,12 +266,19 @@ final class ChecklistGoalView extends Table {
                 for (final ChecklistSnapshot.Entry entry : snapshot.getChildren()) if (entry.isComplete()) done++;
                 count.setText(done + "/" + snapshot.getChildren().size());
             }
+            for (final Map.Entry<String,TextButton> branch : branchHeaders.entrySet()) {
+                final String key=branch.getKey();
+                branch.getValue().setText((branches.getOrDefault(key,true) ? "-  " : "+  ")
+                        + prefix(entries.get(key).getTitle()));
+            }
             for (final Map.Entry<String, CheckBox> row : boxes.entrySet()) {
                 final ChecklistSnapshot.Entry entry = entries.get(row.getKey());
                 final CheckBox box = row.getValue();
                 final CheckBox.CheckBoxStyle style = (pending || loading) && !entry.isComplete() ? waitingStyle : normalStyle;
                 if (box.getStyle() != style) box.setStyle(style);
-                final String title = titles.get(row.getKey()) + (entry.getQuantity() > 1 ? " x " + entry.getQuantity() : "");
+                final String text=entry.getTitle();
+                final String label=nestedTitles.contains(row.getKey()) ? text.substring(text.indexOf(": ")+2) : text;
+                final String title=label + (entry.getQuantity() > 1 ? " x " + entry.getQuantity() : "");
                 final ChecklistNoteRow actions = actionRows.get(row.getKey());
                 if (actions == null) box.setText(title);
                 else actions.title(title);
