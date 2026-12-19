@@ -65,7 +65,7 @@ final class NoteToolbarIcon {
                 skin.get(TextButton.TextButtonStyle.class).up, skin.get(TextButton.TextButtonStyle.class).down,
                 null, icon, icon, null));
         button.setName(description);
-        NoteTooltip.attach(button,skin,description,true);
+        NoteTooltip.attachAbove(button,skin,description,true);
         button.getImageCell().size(24);
         button.addListener(new ChangeListener() {
             @Override public void changed(ChangeEvent event, Actor actor) { if(!button.isDisabled())activate.run(); }

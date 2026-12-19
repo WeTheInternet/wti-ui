@@ -102,7 +102,7 @@ final class NotePanelChrome {
                                    final String actorName, final Runnable action) {
         final TextButton button=new TextButton(glyph,skin);
         button.setName(actorName);
-        NoteTooltip.attach(button,skin,description,false);
+        NoteTooltip.attachAbove(button,skin,description,false);
         button.addListener(new ChangeListener() {
             @Override public void changed(ChangeEvent event, Actor actor) { action.run(); }
         });
