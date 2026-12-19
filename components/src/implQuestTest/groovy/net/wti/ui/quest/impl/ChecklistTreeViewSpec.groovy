@@ -114,19 +114,23 @@ class ChecklistTreeViewSpec extends Specification {
     }
 
     @spock.lang.Unroll
-    def 'prefix #transition retains the exact #state note editor and receipt'() {
+    def 'snapshot #transition retains the exact #state note editor and receipt'() {
         given:
         skin.add('default', new TextField.TextFieldStyle(skin.get(Label.LabelStyle).font,
                 com.badlogic.gdx.graphics.Color.WHITE, null, null, null))
         def notes = Mock(ChecklistTreeView.Notes)
         view = new ChecklistTreeView(skin, { key -> intents << key }, notes)
-        def root = snapshot('packing').root
-        def rows = { boolean grouped ->
+        def rows = { boolean grouped, String update = '' ->
+            def root = new ChecklistSnapshot.Entry('packing', update == 'new run' ? 'new-run' : 'packing-live',
+                    'Packing', null, 1, null, false, false)
             def first = new ChecklistSnapshot.Entry('first', 'live-first', 'Errands: First', null,
-                    1, null, false, false, 'member-first')
+                    1, null, false, false, update == 'replace member' ? 'replacement' : 'member-first')
             def other = new ChecklistSnapshot.Entry('other', 'live-other', grouped ? 'Errands: Other' : 'Other',
                     null, 1, null, false, false, 'member-other')
-            new ChecklistSnapshot(root, [first, other], true)
+            def children = [first, other]
+            if (update == 'append' || update == 'reused member') children.add(new ChecklistSnapshot.Entry('added', 'live-added', 'Errands: Added',
+                    null, 1, null, false, false, update == 'reused member' ? 'member-first' : 'member-added'))
+            new ChecklistSnapshot(root, children, true)
         }
         def find = { String name -> actors(view).find { it.name == name } }
         def receipt = [:]
@@ -149,7 +153,9 @@ class ChecklistTreeViewSpec extends Specification {
             actors(row).find { it instanceof TextButton && it.text.toString() == 'Add note' }
                     .fire(new ChangeListener.ChangeEvent())
         }
-        view.setGoal('packing', rows(transition == 'join'))
+        view.setLoading(true)
+        view.setGoal('packing', rows(transition == 'join', transition))
+        view.setLoading(false)
 
         then:
         (state == 'pending' ? 1 : 0) * notes.append('packing', 'member-first', 0L, _, 'Retain this exact draft', _) >> {
@@ -158,8 +164,9 @@ class ChecklistTreeViewSpec extends Specification {
                 receipt.callback = done
         }
         0 * notes._
-        find('actions:task:first').parent.is(row)
-        find('quest-note-text').is(draft)
+        find('actions:task:first').parent.is(row) == retained
+        (retained ? find('quest-note-text').is(draft) : find('quest-note-text') == null)
+        if (transition == 'append') assert find('task:added') != null
         draft.text == 'Retain this exact draft'
         intents.empty
 
@@ -170,15 +177,20 @@ class ChecklistTreeViewSpec extends Specification {
         then:
         0 * notes._
         draft.text == (state == 'pending' ? '' : 'Retain this exact draft')
-        find('actions:task:first').parent.is(row)
+        find('actions:task:first').parent.is(row) == retained
         intents.empty
 
         where:
-        transition | state
-        'split'    | 'dirty'
-        'split'    | 'pending'
-        'join'     | 'dirty'
-        'join'     | 'pending'
+        transition       | state     | retained
+        'split'          | 'dirty'   | true
+        'split'          | 'pending' | true
+        'join'           | 'dirty'   | true
+        'join'           | 'pending' | true
+        'append'         | 'dirty'   | true
+        'append'         | 'pending' | true
+        'new run'        | 'dirty'   | false
+        'replace member' | 'dirty'   | false
+        'reused member'  | 'dirty'   | false
     }
 
     def 'configured slots retain failed first root ahead of later arrivals and a successful retry'() {

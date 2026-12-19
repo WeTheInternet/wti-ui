@@ -42,7 +42,6 @@ final class ChecklistGoalView extends Table {
     private final CheckBox.CheckBoxStyle normalStyle, waitingStyle;
     private ChecklistSnapshot snapshot;
     private List<String> shape;
-    private List<String> orderedMembers;
     private TextButton toggle, retry;
     private Label count, placeholder;
     private Cell<?> retryCell;
@@ -77,8 +76,9 @@ final class ChecklistGoalView extends Table {
     }
 
     void setSnapshot(final ChecklistSnapshot value) {
+        final ChecklistSnapshot previous = snapshot;
         snapshot = value;
-        render();
+        render(previous);
         if (value == null || requestedRow == null) return;
         final ChecklistSnapshot.Entry acknowledged = entries.get(requestedDefinition);
         if (acknowledged != null && acknowledged.isComplete()
@@ -109,15 +109,15 @@ final class ChecklistGoalView extends Table {
     void setError(final String value) { error = value; render(); }
     boolean isExpanded() { return expanded; }
 
-    private void render() {
+    private void render() { render(null); }
+
+    private void render(final ChecklistSnapshot previous) {
         final List<String> next = new ArrayList<>();
-        final List<String> membership = new ArrayList<>();
         entries.clear();
         if (snapshot != null) {
             entries.put(snapshot.getRoot().getDefinitionKey(), snapshot.getRoot());
             for (final ChecklistSnapshot.Entry entry : snapshot.getChildren()) entries.put(entry.getDefinitionKey(), entry);
             addIdentity(next,snapshot.getRoot());
-            addIdentity(membership,snapshot.getRoot());
             final List<ChecklistSnapshot.Entry> children=snapshot.getChildren();
             for (int start=0; start<children.size();) {
                 final int end=branchEnd(children,start);
@@ -125,18 +125,16 @@ final class ChecklistGoalView extends Table {
                 next.add(Integer.toString(end-start));
                 for (int i=start;i<end;i++) {
                     addIdentity(next,children.get(i));
-                    addIdentity(membership,children.get(i));
                 }
                 start=end;
             }
         }
         if (!next.equals(shape)) {
-            // A title edit can split/join presentation groups without changing their note addresses.
-            // Keep the actual actors, not a copy of editor text or a reconstructed save attempt.
-            final boolean regroup = shape != null && membership.equals(orderedMembers);
+            // Reuse the actor, not a copy of draft text or a reconstructed request.
+            final Map<String, ChecklistNoteRow> retained = shape == null
+                    ? Collections.emptyMap() : retainMatchingRows(previous);
             shape = next;
-            orderedMembers = membership;
-            layoutPreservingFocus(regroup);
+            layoutPreservingFocus(retained);
         }
         updateState();
     }
@@ -144,18 +142,58 @@ final class ChecklistGoalView extends Table {
     private static void addIdentity(List<String> shape,ChecklistSnapshot.Entry entry) {
         shape.add(entry.getDefinitionKey());
         shape.add(entry.getMemberId());
+        shape.add(entry.getLiveKey());
     }
 
-    private void layoutPreservingFocus(final boolean regroup) {
+    private Map<String, ChecklistNoteRow> retainMatchingRows(final ChecklistSnapshot previous) {
+        if (previous == null || snapshot == null || previous.getRoot().getLiveKey() == null
+                || !sameIdentity(previous.getRoot(), snapshot.getRoot())) return Collections.emptyMap();
+        final Map<String, ChecklistNoteRow> retained = new LinkedHashMap<>();
+        if (previous.getChildren().isEmpty() && snapshot.getChildren().isEmpty()) {
+            final String key = snapshot.getRoot().getDefinitionKey();
+            if (actionRows.containsKey(key)) retained.put(key, actionRows.get(key));
+            return retained;
+        }
+        final Map<String, ChecklistSnapshot.Entry> before = uniqueMembers(previous.getChildren());
+        final Map<String, ChecklistSnapshot.Entry> after = uniqueMembers(snapshot.getChildren());
+        actionRows.forEach((key, row) -> {
+            final ChecklistSnapshot.Entry old = before.get(key), next = after.get(key);
+            if (old != null && next != null && sameIdentity(old, next)) retained.put(key, row);
+        });
+        return retained;
+    }
+
+    private static Map<String, ChecklistSnapshot.Entry> uniqueMembers(final List<ChecklistSnapshot.Entry> rows) {
+        final Map<String, ChecklistSnapshot.Entry> unique = new LinkedHashMap<>();
+        final Set<String> definitions = new HashSet<>(), members = new HashSet<>(), collisions = new HashSet<>();
+        for (final ChecklistSnapshot.Entry entry : rows) {
+            if (!definitions.add(entry.getDefinitionKey())) collisions.add(entry.getDefinitionKey());
+            if (entry.getMemberId() == null) continue;
+            if (!members.add(entry.getMemberId())) {
+                unique.values().removeIf(prior -> entry.getMemberId().equals(prior.getMemberId()));
+                continue;
+            }
+            unique.put(entry.getDefinitionKey(), entry);
+        }
+        unique.keySet().removeAll(collisions);
+        return unique;
+    }
+
+    private static boolean sameIdentity(final ChecklistSnapshot.Entry before, final ChecklistSnapshot.Entry after) {
+        return Objects.equals(before.getDefinitionKey(), after.getDefinitionKey())
+                && Objects.equals(before.getMemberId(), after.getMemberId())
+                && Objects.equals(before.getLiveKey(), after.getLiveKey());
+    }
+
+    private void layoutPreservingFocus(final Map<String, ChecklistNoteRow> retainedRows) {
         final Stage stage = getStage();
         final Actor focused = stage == null ? null : stage.getKeyboardFocus();
-        if (regroup && focused != null) {
+        if (focused != null) {
             for (final ChecklistNoteRow row : actionRows.values()) {
                 if (row.hasOpenNotePanel() && focused.isDescendantOf(row)) {
-                    // Legacy rows can have multiple open editors with the same local control names.
-                    // Regroup keeps this open row mounted; do not focus a similarly named sibling.
-                    layoutRows(true);
-                    if (getStage() == stage && focused.getStage() == stage && focused.isDescendantOf(row)
+                    final boolean keepFocus = retainedRows.containsValue(row);
+                    layoutRows(retainedRows);
+                    if (keepFocus && getStage() == stage && focused.getStage() == stage && focused.isDescendantOf(row)
                             && row.isDescendantOf(this) && canRestoreFocus(focused)) {
                         stage.setKeyboardFocus(focused);
                     }
@@ -163,7 +201,7 @@ final class ChecklistGoalView extends Table {
                 }
             }
         }
-        KeyboardFocusScope.preserveFocus(this, () -> layoutRows(regroup));
+        KeyboardFocusScope.preserveFocus(this, () -> layoutRows(retainedRows));
     }
 
     private static boolean canRestoreFocus(final Actor actor) {
@@ -174,9 +212,7 @@ final class ChecklistGoalView extends Table {
         return true;
     }
 
-    private void layoutRows(final boolean regroup) {
-        final Map<String, ChecklistNoteRow> retainedRows = regroup
-                ? new LinkedHashMap<>(actionRows) : Collections.emptyMap();
+    private void layoutRows(final Map<String, ChecklistNoteRow> retainedRows) {
         clearChildren(); boxes.clear(); nestedTitles.clear(); branchHeaders.clear(); actionRows.clear(); toggle = null; retry = null; count = null; placeholder = null;
         if (snapshot == null) {
             placeholder = new Label("", getSkin()); placeholder.setWrap(true);
