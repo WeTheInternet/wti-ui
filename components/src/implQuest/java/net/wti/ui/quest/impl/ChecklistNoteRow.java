@@ -257,7 +257,7 @@ final class ChecklistNoteRow extends Table {
         private long revision;
         private String attemptId,attemptText;
         private Object readTicket;
-        private boolean loading, openingRead, needsReload;
+        private boolean loading, readingNotes, needsReload;
         private int count, request;
         private EntryActions active;
         private final Table saved=new Table(getSkin());
@@ -301,9 +301,9 @@ final class ChecklistNoteRow extends Table {
         }
 
         private boolean mayLeave() {
-            if ((!loading || openingRead) && body.getText().isEmpty()
+            if ((!loading || readingNotes) && body.getText().isEmpty()
                     && (active==null || !active.hasUncommittedEdit())) return true;
-            setStatus(loading ? "Waiting for save…" : "Save or discard this draft first.");
+            setStatus(loading && !readingNotes ? "Waiting for save…" : "Save or discard this draft first.");
             return false;
         }
 
@@ -372,7 +372,7 @@ final class ChecklistNoteRow extends Table {
         }
         void controls() {
             exit.setText(body.getText().isEmpty()?"Close":"Discard changes");
-            exit.setDisabled(loading||active!=null);
+            exit.setDisabled(loading&&!readingNotes||active!=null);
             body.setDisabled(loading||needsReload||active!=null);
             addNote.setDisabled(loading||needsReload||active!=null||body.getText().trim().isEmpty()||count>=32);
             reload.setDisabled(loading||active!=null);
@@ -406,7 +406,7 @@ final class ChecklistNoteRow extends Table {
 
         private void loadNotes(final boolean first) {
             if(loading)return;
-            openingRead=first;
+            readingNotes=true;
             if(first)needsReload=true;
             loading=true;controls();setStatus(first?"Loading notes…":"Reloading notes…");
             final Object ticket=new Object();
@@ -414,7 +414,7 @@ final class ChecklistNoteRow extends Table {
             notes.load(root,member,result->{
                 if(!ownsRequest(request)||currentComposer!=this||readTicket!=ticket)return;
                 readTicket=null;
-                loading=false;openingRead=false;
+                loading=false;readingNotes=false;
                 if(result.error!=null){setStatus(result.error);controls();return;}
                 install(result);needsReload=false;
                 if(attemptId!=null&&acknowledged(result,attemptId,attemptText)){
@@ -442,7 +442,13 @@ final class ChecklistNoteRow extends Table {
                 this.noteSlot=noteSlot;
                 this.savedText=savedText;
             }
+            boolean recoveryBlocksNewMutation() {
+                if (!needsReload) return false;
+                setStatus("Reload notes before making changes.");
+                return true;
+            }
             void beginEdit() {
+                if (recoveryBlocksNewMutation()) return;
                 // A long press already claimed the entry menu; its release must not start editing.
                 if(loading||active!=null)return;
                 if(chrome!=null && chrome.isAdding()) {
@@ -452,7 +458,7 @@ final class ChecklistNoteRow extends Table {
                 active=this;controls();form(false);
             }
             void openMenu(){
-                if(loading||active!=null)return;
+                if(loading||active!=null||recoveryBlocksNewMutation())return;
                 active=this;controls();
                 panel.clearChildren();
                 panel.add(button("Edit",()->form(false))).growX().minWidth(0).minHeight(48).row();
@@ -461,7 +467,7 @@ final class ChecklistNoteRow extends Table {
                 panel.invalidateHierarchy();
             }
             void form(boolean deleting){
-                if(active!=this||loading)return;
+                if(active!=this||loading||recoveryBlocksNewMutation())return;
                 delete=deleting;panel.clearChildren();
                 if(delete){
                     if(edit!=null) edit.setDisabled(true);
@@ -547,7 +553,7 @@ final class ChecklistNoteRow extends Table {
                 return controlKeyDown();
             }
             void send(){
-                if(active!=this||loading||conflict){return;}
+                if(active!=this||loading||conflict||(!retryOnly&&recoveryBlocksNewMutation()))return;
                 final String value=delete?"":edit.getText();
                 if(!delete&&claimMenu!=null&&id==null&&value.equals(item.text)){cancel();return;}
                 if(!delete&&value.trim().isEmpty()){feedback.setText("Enter note text before saving.");return;}
