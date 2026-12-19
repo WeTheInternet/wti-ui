@@ -427,7 +427,10 @@ final class ChecklistNoteRow extends Table {
                 if(result.error!=null){setStatus(result.error);controls();return;}
                 install(result);needsReload=false;
                 if(attemptId!=null&&acknowledged(result,attemptId,attemptText)){
-                    body.setText("");attemptId=null;attemptText=null;setStatus("Note added");
+                    // The receipt settles only the submitted attempt, not any newer draft.
+                    if(attemptText.equals(body.getText()))body.setText("");
+                    attemptId=null;attemptText=null;
+                    setStatus(body.getText().isEmpty()?"Note added":"Earlier note added. Draft kept.");
                 } else setStatus(body.getText().isEmpty()?"":"Draft kept.");
                 controls();
             });

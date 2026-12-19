@@ -193,6 +193,66 @@ class ChecklistTreeViewSpec extends Specification {
         'reused member'  | 'dirty'   | false
     }
 
+    def 'reconcile an earlier append without erasing a newer note draft #newer'() {
+        given:
+        skin.add('default', new TextField.TextFieldStyle(skin.get(Label.LabelStyle).font,
+                com.badlogic.gdx.graphics.Color.WHITE, null, null, null))
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes)
+        def child = new ChecklistSnapshot.Entry('child', 'live-child', 'Child', null,
+                1, null, false, false, 'child-member')
+        view.setGoal('packing', new ChecklistSnapshot(snapshot('packing').root, [child], true))
+        def action = { String label -> actors(view).find { it instanceof TextButton && it.text.toString() == label } }
+        def operation = [:]
+
+        when:
+        actors(view).find { it.name == 'actions:task:child' }.fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'child-member', _) >> { String root, String id, java.util.function.Consumer done ->
+            done.accept(new ChecklistTreeView.NoteResult(1L, [], null))
+        }
+
+        when:
+        def editor = actors(view).find { it.name == 'quest-note-text' }
+        editor.text = 'First attempt'
+        editor.fire(new ChangeListener.ChangeEvent())
+        action('Add note').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.append('packing', 'child-member', 1L, _, 'First attempt', _) >> {
+            String root, String member, long rev, String id, String text, java.util.function.Consumer done ->
+                operation.original = id
+                done.accept(new ChecklistTreeView.NoteResult(-1L, [], 'Response lost'))
+        }
+
+        when:
+        if (newer) {
+            editor.text = 'New draft'
+            editor.fire(new ChangeListener.ChangeEvent())
+        }
+        action('Reload notes').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'child-member', _) >> { String root, String id, java.util.function.Consumer done ->
+            done.accept(new ChecklistTreeView.NoteResult(2L,
+                    [new ChecklistTreeView.NoteItem(operation.original, 2L, 'First attempt')], null))
+        }
+        0 * notes._
+        editor.text == (newer ? 'New draft' : '')
+
+        when:
+        if (newer) action('Add note').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        (newer ? 1 : 0) * notes.append('packing', 'child-member', 2L, { it != operation.original }, 'New draft', _)
+        0 * notes._
+        intents.empty
+
+        where:
+        newer << [true, false]
+    }
+
     def 'configured slots retain failed first root ahead of later arrivals and a successful retry'() {
         when:
         view.setGoalOrder(['morning', 'outing'])
