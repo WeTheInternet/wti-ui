@@ -257,7 +257,7 @@ final class ChecklistNoteRow extends Table {
             body.setName("quest-note-text");body.setMaxLength(4096);body.setPrefRows(3);
             status.setName("quest-note-status");
             if (claimNotes != null) {
-                chrome=new NotePanelChrome(detail,body,status,this::submit,reload,ChecklistNoteRow.this::closeFromTitle,
+                chrome=new NotePanelChrome(detail,body,status,this::submit,()->{if(!loading&&active==null)refresh();},ChecklistNoteRow.this::closeFromTitle,
                         this::cancelDraft,this::controls);
                 detail.add(saved).growX().minWidth(0).row();
                 body.addCaptureListener(new InputListener() {

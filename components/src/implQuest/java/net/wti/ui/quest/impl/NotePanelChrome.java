@@ -14,42 +14,42 @@ import net.wti.ui.api.GlyphConstants;
 
 /** Compact presentation only. The composer owns the draft, transport, and acknowledgement. */
 final class NotePanelChrome {
-    private final Table detail, form, actions;
+    private final Table detail, form;
     private final TextArea body;
     private final Label status;
-    private final TextButton unfold, overflow;
+    private final TextButton unfold;
+    private final Button reload;
     private final Button save, cancel, closePanel;
     private boolean editing;
     private final Cell<Button> saveSlot, cancelSlot, trashSlot;
     private Button editSave, editCancel, editTrash;
-    private final Cell<Table> formSlot, menuSlot;
+    private final Cell<Table> formSlot;
     private final Cell<Label> statusSlot;
 
     NotePanelChrome(final Table detail, final TextArea body, final Label status, final Runnable submit,
-                    final TextButton reload, final Runnable close, final Runnable cancelDraft,
+                    final Runnable refresh, final Runnable close, final Runnable cancelDraft,
                     final Runnable controls) {
         this.detail=detail; this.body=body; this.status=status;
         final Skin skin=detail.getSkin();
-        form=new Table(skin); actions=new Table(skin);
-        final Table strip=new Table(skin); strip.right();
+        form=new Table(skin);
+        final Table strip=new Table(skin);
+        // The host currently presents an LTR interface and exposes no layout direction.
+        strip.left().padLeft(12);
         unfold=icon(skin,GlyphConstants.GLYPH_EXPAND,"Add note","note-pane-add",()->{
             showForm(true);controls.run();
         });
-        overflow=icon(skin,"...","Note options","note-pane-options",this::toggleOptions);
+        reload=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.RELOAD,"Reload notes",refresh);
         save=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.SAVE,"Save",submit);
         cancel=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.CANCEL,"Cancel",cancelDraft);
         closePanel=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.CANCEL,"Close subquest",close);
         saveSlot=strip.add((Button)null);cancelSlot=strip.add((Button)null);trashSlot=strip.add((Button)null);
         strip.add(unfold).minSize(48);
-        strip.add(overflow).minSize(48);
+        strip.add(reload).minSize(48);
         detail.add(strip).growX().minWidth(0).row();
-        menuSlot=detail.add((Table)null).growX().minWidth(0);detail.row();
         formSlot=detail.add((Table)null).growX().minWidth(0);detail.row();
         statusSlot=detail.add((Label)null).growX().minWidth(0);detail.row();
 
-        reload.setText("Reload");reload.setName("note-pane-reload");
         form.add(body).growX().minWidth(0).minHeight(80).row();
-        actions.add(reload).minHeight(48).growX();
         refreshToolbar();
     }
 
@@ -66,7 +66,7 @@ final class NotePanelChrome {
 
     void apply(boolean blocked, boolean canAdd, boolean canSubmit, boolean pending, boolean editing) {
         unfold.setDisabled(blocked || !canAdd || formSlot.getActor()!=null);
-        overflow.setDisabled(blocked);
+        reload.setDisabled(blocked);
         save.setDisabled(!canSubmit);
         cancel.setDisabled(pending);
         if (this.editing!=editing) {
@@ -95,11 +95,6 @@ final class NotePanelChrome {
 
     void status(final String text) {
         statusSlot.setActor(text.isEmpty() ? null : status);
-        detail.invalidateHierarchy();
-    }
-
-    private void toggleOptions() {
-        menuSlot.setActor(menuSlot.getActor()==null ? actions : null);
         detail.invalidateHierarchy();
     }
 
