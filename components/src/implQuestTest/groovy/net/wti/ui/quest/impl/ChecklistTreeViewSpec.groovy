@@ -197,6 +197,37 @@ class ChecklistTreeViewSpec extends Specification {
         then:
         intents == ['a-task']
     }
+    def 'compatibility constructor does not unlock Notes; authored ID and containing root reach the transport'() {
+        given:
+        def calls = []
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def old = snapshot('packing')
+        view.setGoal('packing', old)
+        def action = { actors(view).find { it instanceof TextButton && it.name?.startsWith('open:') } }
+
+        when:
+        action().fire(new ChangeListener.ChangeEvent())
+
+        then:
+        old.children.first().memberId == null
+        action().disabled
+        0 * notes._
+
+        when:
+        def child = new ChecklistSnapshot.Entry('same-definition', 'placement-live', 'Water', null,
+                1, null, false, false, 'authored-water-slot')
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes)
+        view.setGoal('packing', new ChecklistSnapshot(old.root,[child],true))
+        actors(view).find { it instanceof TextButton && it.name == 'actions:task:same-definition' }
+                .fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'authored-water-slot', _)
+        0 * notes._
+        intents.empty
+    }
+
     def 'read only checkbox cannot dispatch writes even when a change event is delivered'() {
         given:
         view.setGoal('a', snapshot('a', false, false))
