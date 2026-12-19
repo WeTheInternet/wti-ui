@@ -243,7 +243,7 @@ final class ChecklistNoteRow extends Table {
         private int count, request;
         private EntryActions active;
         private final Table saved=new Table(getSkin());
-        private final TextArea body=new TextArea("",getSkin());
+        private final TextArea body=new NoteTextArea("",getSkin());
         private final Label status=label("");
         private NotePanelChrome chrome;
         private final TextButton addNote=button("Add note",this::submit);
@@ -433,7 +433,7 @@ final class ChecklistNoteRow extends Table {
                     if(edit!=null) edit.setDisabled(true);
                     panel.add(label("Delete this note? This cannot be undone.")).growX().minWidth(0).row();
                 }else if(edit==null){
-                    edit=new TextArea(item.text,getSkin());
+                    edit=new NoteTextArea(item.text,getSkin());
                     edit.setName("quest-note-edit");edit.setMaxLength(4096);edit.setPrefRows(3);
                     if (claimMenu == null) {
                         panel.add(edit).growX().minWidth(0).minHeight(80).row();
