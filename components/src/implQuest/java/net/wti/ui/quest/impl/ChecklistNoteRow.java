@@ -202,6 +202,11 @@ final class ChecklistNoteRow extends Table {
         return true;
     }
 
+    // An asynchronous receipt is not a request to navigate away or move keyboard focus.
+    void foldAfterCompletion() {
+        if (editorShown && (currentComposer == null || currentComposer.canClose())) close();
+    }
+
     boolean dismissForSwitch() {
         if (currentComposer != null && !currentComposer.mayLeave(true)) return false;
         if (editorShown) close();
@@ -331,9 +336,13 @@ final class ChecklistNoteRow extends Table {
             invalidateHierarchy();
         }
 
+        private boolean canClose() {
+            return (!loading || readingNotes) && body.getText().isEmpty()
+                    && (active==null || !active.hasUncommittedEdit());
+        }
+
         private boolean mayLeave(boolean switching) {
-            if ((!loading || readingNotes) && body.getText().isEmpty()
-                    && (active==null || !active.hasUncommittedEdit())) return true;
+            if (canClose()) return true;
             final boolean restore = switching && chrome != null && !loading;
             if (restore) notes.switchBlocked();
             if (restore && active != null) {

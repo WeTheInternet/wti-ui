@@ -89,7 +89,7 @@ final class ChecklistGoalView extends Table {
             clearRequestedFold();
             // Only the row that requested the write may fold; a view replaced meanwhile is not its receipt.
             if (row.getParent() != null && actionRows.get(acknowledged.getDefinitionKey()) == row) {
-                row.dismissForSwitch(); // Keep a note draft or write that began during completion.
+                row.foldAfterCompletion();
             }
         }
     }

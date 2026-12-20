@@ -398,6 +398,44 @@ class ChecklistTreeViewSpec extends Specification {
         }
     }
 
+    def 'a completion receipt preserves a later draft without treating it as a navigation attempt'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def snapshotWith = { status ->
+            def child = new ChecklistSnapshot.Entry('item', 'live-item', 'Item', null, 1,
+                    status, true, status == QuestStatus.ACTIVE, 'member')
+            new ChecklistSnapshot(snapshot('packing').root, [child], true)
+        }
+        stage.addActor(view)
+        view.setGoal('packing', snapshotWith(QuestStatus.ACTIVE))
+        def other = new TextButton('Refresh', skin)
+        stage.addActor(other)
+
+        when:
+        view.findActor('task:item').fire(new ChangeListener.ChangeEvent())
+        view.findActor('open:task:item').fire(new ChangeListener.ChangeEvent())
+        view.findActor('note-pane-add').fire(new ChangeListener.ChangeEvent())
+        view.findActor('quest-note-text').text = 'Keep this draft'
+        stage.setKeyboardFocus(other)
+        view.setGoal('packing', snapshotWith(QuestStatus.FINISHED))
+
+        then:
+        1 * notes.load('packing', 'member', _) >> { root, member, done ->
+            done.accept(new ChecklistTreeView.NoteResult(0L, [], null))
+        }
+        0 * notes.switchBlocked()
+        intents == ['live-item']
+        stage.keyboardFocus.is(other)
+        view.findActor('quest-note-text').text == 'Keep this draft'
+
+        cleanup:
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+    }
+
     def 'click and F2 switch clean notes but return to the unsaved edit with local guidance'() {
         given:
         def previousGraphics = Gdx.graphics
