@@ -57,6 +57,34 @@ class ChecklistProjectionServiceSpec extends Specification {
         !reopened.value.root.canComplete()
     }
 
+    def 'nested notes use the full stable member path and reject ambiguous ancestors'() {
+        given:
+        def middle = UUID.randomUUID().toString()
+        def leaf = UUID.randomUUID().toString()
+        def water = definition(models, 'water', ['subquest-' + middle])
+        def branch = definition(models, 'subquest-' + middle, ['subquest-' + leaf])
+        root.children[0].key = models.newKey('', 'qchild', 'water-slot')
+        water.children[0].key = models.newKey('', 'qchild', 'member-' + middle)
+        branch.children[0].key = models.newKey('', 'qchild', 'member-' + leaf)
+        [root, water, branch].each { models.put(it) }
+        def path = 'water-slot/member-' + middle
+
+        when:
+        def loaded = result { service.load(day, root.key, it) }.value
+        def started = result { service.start(day, root.key, it) }.value
+
+        then:
+        loaded.children*.memberId == ['water-slot', path, path + '/member-' + leaf, null]
+        started.children*.memberId == loaded.children*.memberId
+
+        when:
+        root.children[1].key = models.newKey('', 'qchild', 'water-slot')
+        models.put(root)
+
+        then:
+        result { service.load(day, root.key, it) }.value.children*.memberId == [null, null, null, null]
+    }
+
     def 'definition browse has no owner or write and preserves member order and quantity'() {
         when:
         def answer = result { service.loadDefinition(root.key, it) }

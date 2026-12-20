@@ -36,7 +36,8 @@ public final class ChecklistSnapshot {
             this(definitionKey, liveKey, title, description, quantity, status, started, canComplete, null);
         }
 
-        /// memberId is the authored ChildRef ID, scoped by the containing root.
+        /// memberId is the root-relative note path of slash-separated authored ChildRef IDs.
+        /// A direct member retains its original ID. Every segment excludes slashes.
         /// Roots and projections without a verified membership intentionally supply null.
         public Entry(final String definitionKey, final String liveKey, final String title,
                      final String description, final int quantity, final QuestStatus status,

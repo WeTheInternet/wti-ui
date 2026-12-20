@@ -159,11 +159,17 @@ public final class ChecklistProjectionService {
             addTags(tags, child.getTags());
             addTags(tags, reference.getAdditionalTags());
             final String memberId = noteMemberId(reference);
-            // Notes are scoped by the immediate containing definition. Never route a
-            // descendant's member ID through the root's direct-member note endpoint.
+            // Direct addresses remain unchanged. An unverified ancestor makes its
+            // whole path unusable, even if the last member has a valid ID.
+            final String notePath;
+            if (parent.depth == 0) {
+                notePath = ambiguousMemberIds.contains(memberId) ? null : memberId;
+            } else {
+                notePath = parent.memberId == null || memberId == null ? null : parent.memberId + "/" + memberId;
+            }
             final ChecklistPlanItem item = new ChecklistPlanItem(child, live,
                     reference.getQuantity() == null ? 1 : reference.getQuantity(), tags.toArray(new String[0]),
-                    parent.depth == 0 && !ambiguousMemberIds.contains(memberId) ? memberId : null, parent.depth + 1);
+                    notePath, parent.depth + 1);
             plan.items.add(item);
             if (child.getChildren() == null || child.getChildren().isEmpty()) {
                 loadChildren(plan, parent, children, ambiguousMemberIds, ids, index + 1, done);
