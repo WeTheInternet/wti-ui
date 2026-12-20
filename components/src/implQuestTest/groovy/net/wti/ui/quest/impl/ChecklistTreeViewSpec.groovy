@@ -1088,6 +1088,78 @@ class ChecklistTreeViewSpec extends Specification {
         box.width <= 288
         box.label.height > 18
     }
+    def 'Space toggles the tabbed group and note title once on release while preserving drafts'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def scope = new net.wti.ui.controls.focus.KeyboardFocusScope(stage)
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def item = new ChecklistSnapshot.Entry('item', 'live', 'Item', null, 1, null, false, false, 'slot')
+        view.setGoal('a', new ChecklistSnapshot(snapshot('a').root, [item], true))
+        view.setSize(640, 480)
+        stage.addActor(view)
+        view.validate()
+        def press = { key -> stage.keyDown(key); stage.keyUp(key) }
+
+        when:
+        press(Input.Keys.TAB)
+        3.times { stage.keyDown(Input.Keys.SPACE) }
+
+        then:
+        stage.keyboardFocus.name == 'goal:a'
+        view.isExpanded('a')
+
+        when:
+        2.times { stage.keyUp(Input.Keys.SPACE) }
+
+        then:
+        !view.isExpanded('a')
+        stage.keyboardFocus.name == 'goal:a'
+
+        when:
+        press(Input.Keys.SPACE)
+        view.validate()
+        press(Input.Keys.TAB)
+        assert stage.keyboardFocus.name == 'task:item'
+        press(Input.Keys.TAB)
+        3.times { stage.keyDown(Input.Keys.SPACE) }
+
+        then:
+        view.isExpanded('a')
+        stage.keyboardFocus.name == 'open:task:item'
+        view.findActor('note-pane-add') == null
+        0 * notes._
+
+        when:
+        2.times { stage.keyUp(Input.Keys.SPACE) }
+        assert view.findActor('note-pane-add') != null
+        press(Input.Keys.SPACE)
+        assert view.findActor('note-pane-add') == null
+        press(Input.Keys.SPACE)
+        view.findActor('note-pane-add').fire(new ChangeListener.ChangeEvent())
+        def draft = stage.keyboardFocus
+        draft.text = 'Still typing'
+        stage.setKeyboardFocus(view.findActor('open:task:item'))
+        press(Input.Keys.SPACE)
+
+        then:
+        2 * notes.load('a', 'slot', _) >> { root, member, done ->
+            done.accept(new ChecklistTreeView.NoteResult(0L, [], null))
+        }
+        1 * notes.switchBlocked()
+        0 * notes._
+        stage.keyboardFocus.is(draft)
+        draft.text == 'Still typing'
+        view.isExpanded('a')
+        intents.empty
+
+        cleanup:
+        scope?.dispose()
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+    }
+
     def 'actual keyboard task activation preserves programmatic suppression and waits for acknowledgment'() {
         given:
         def previousGraphics = com.badlogic.gdx.Gdx.graphics
