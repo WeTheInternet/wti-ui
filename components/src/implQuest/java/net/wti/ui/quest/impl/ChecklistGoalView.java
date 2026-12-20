@@ -43,6 +43,7 @@ final class ChecklistGoalView extends Table {
     private ChecklistSnapshot snapshot;
     private List<String> shape;
     private TextButton toggle, retry;
+    private final Map<String, Actor> memberAdds = new LinkedHashMap<>(), memberDrafts = new LinkedHashMap<>();
     private Actor authoringAdd, authoringDraft;
     private Label count, placeholder;
     private Cell<?> retryCell;
@@ -106,6 +107,14 @@ final class ChecklistGoalView extends Table {
         updateState();
     }
 
+    void setMemberAuthoring(final String key, final Actor add, final Actor draft) {
+        if (memberAdds.get(key) == add && memberDrafts.get(key) == draft) return;
+        if (add == null) memberAdds.remove(key); else memberAdds.put(key, add);
+        if (draft == null) memberDrafts.remove(key); else memberDrafts.put(key, draft);
+        final ChecklistNoteRow row = actionRows.get(key);
+        if (row != null) row.authoring(add, draft);
+    }
+
     private void clearRequestedFold() {
         requestedDefinition = null;
         requestedLive = null;
@@ -156,6 +165,7 @@ final class ChecklistGoalView extends Table {
     private static void addIdentity(List<String> shape,ChecklistSnapshot.Entry entry) {
         shape.add(entry.getDefinitionKey());
         shape.add(entry.getMemberId());
+        shape.add(Integer.toString(entry.getNestingLevel()));
         shape.add(entry.getLiveKey());
     }
 
@@ -241,7 +251,7 @@ final class ChecklistGoalView extends Table {
         } else {
             toggle = button("", "goal:" + snapshot.getRoot().getDefinitionKey(), () -> {
                 if (expanded) {
-                    if (authoringDraft != null) {
+                    if (authoringDraft != null || !memberDrafts.isEmpty()) {
                         return;
                     }
                     for (final ChecklistNoteRow row : actionRows.values()) if (!row.mayLeave()) return;
@@ -267,7 +277,7 @@ final class ChecklistGoalView extends Table {
 
     private void addAuthoringSlot(final Table row) {
         if (authoringAdd != null || authoringDraft != null) {
-            row.add(authoringAdd).size(140, 48).padRight(4);
+            row.add(authoringAdd).size(48).padRight(4).top();
         }
     }
 
@@ -279,7 +289,8 @@ final class ChecklistGoalView extends Table {
             final String prefix = prefix(first.getTitle());
             final int end=branchEnd(children,i);
             if (end == i + 1) {
-                body.add(task(first,false,retainedRows)).growX().minWidth(0).minHeight(48).padTop(4).row();
+                body.add(task(first,false,retainedRows)).growX().minWidth(0).minHeight(48)
+                        .padLeft(16 * Math.min(first.getNestingLevel(), 6)).padTop(4).row();
             } else {
                 // Contiguous legacy "Parent: item" labels become display branches in source order.
                 // This neither edits definitions nor invents nested progress/assignment identities.
@@ -288,7 +299,8 @@ final class ChecklistGoalView extends Table {
                 if (!branches.getOrDefault(branch, true)) {
                     for (int j = i; j < end; j++) {
                         final ChecklistNoteRow retained = retainedRows.get(children.get(j).getDefinitionKey());
-                        if (retained != null && retained.hasOpenNotePanel()) {
+                        if (memberDrafts.containsKey(children.get(j).getDefinitionKey())
+                                || retained != null && retained.hasOpenNotePanel()) {
                             branches.put(branch, true);
                             break;
                         }
@@ -297,6 +309,7 @@ final class ChecklistGoalView extends Table {
                 final boolean open = branches.getOrDefault(branch, true);
                 final TextButton header = button((open ? "-  " : "+  ") + prefix, "branch:" + branch,
                         () -> {
+                            if (!memberDrafts.isEmpty()) return;
                             for (final ChecklistNoteRow row : actionRows.values()) {
                                 if (!row.mayLeave()) return;
                             }
@@ -327,8 +340,11 @@ final class ChecklistGoalView extends Table {
     private static int branchEnd(final List<ChecklistSnapshot.Entry> children, int start) {
         final String label=prefix(children.get(start).getTitle());
         int end=start+1;
-        if (!label.isEmpty()) {
-            while (end<children.size() && label.equals(prefix(children.get(end).getTitle()))) end++;
+        if (!label.isEmpty() && children.get(start).getNestingLevel() == 0) {
+            while (end < children.size() && children.get(end).getNestingLevel() == 0
+                    && label.equals(prefix(children.get(end).getTitle()))) end++;
+            // A real subtree takes precedence over synthetic title grouping.
+            if (end < children.size() && children.get(end).getNestingLevel() > 0) return start + 1;
         }
         return end;
     }
@@ -347,6 +363,7 @@ final class ChecklistGoalView extends Table {
         if (nested) nestedTitles.add(key);
         final ChecklistNoteRow retained = retainedRows.get(key);
         if (retained != null) {
+            retained.authoring(memberAdds.get(key), memberDrafts.get(key));
             boxes.put(key, retained.completionCheckbox());
             actionRows.put(key, retained);
             return retained;
@@ -355,6 +372,7 @@ final class ChecklistGoalView extends Table {
         if (claimMenu != null) {
             final ChecklistNoteRow actions = new ChecklistNoteRow(getSkin(), checkbox,
                     snapshot.getRoot().getDefinitionKey(), entry.getMemberId(), notes, null, claimMenu, claimNotes);
+            actions.authoring(memberAdds.get(key), memberDrafts.get(key));
             actionRows.put(entry.getDefinitionKey(), actions);
             return actions;
         }
@@ -418,7 +436,7 @@ final class ChecklistGoalView extends Table {
                 box.setChecked(entry.isComplete());
                 final boolean active = entry.getStatus() == null || entry.getStatus() == QuestStatus.ACTIVE;
                 box.setDisabled(loading || complete == null || pending || entry.isComplete()
-                        || entry.getLiveKey() == null || !(entry.canComplete() || snapshot.canStart() && active));
+                        || entry.isWaitingForChildren() || entry.getLiveKey() == null || !(entry.canComplete() || snapshot.canStart() && active));
             }
             if (retry != null) {
                 final boolean visible = snapshot.getRoot().canComplete() && !snapshot.getRoot().isComplete();

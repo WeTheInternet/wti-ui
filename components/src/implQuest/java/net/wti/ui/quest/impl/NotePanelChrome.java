@@ -10,24 +10,20 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextArea;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 
 /** Compact presentation only. The composer owns the draft, transport, and acknowledgement. */
 final class NotePanelChrome {
     private final Table detail, form;
-    private final TextArea body;
+    private final NoteTextArea body;
     private final Label status;
-    private final TextButton unfold;
-    private final Button reload;
+    private final Button unfold, reload;
     private final Button save, cancel, closePanel;
     private boolean editing;
     private final Cell<Table> formSlot;
     private final Cell<Label> statusSlot;
-    private float editorWidth, viewportHeight;
+    private float editorWidth, editorHeight, viewportHeight;
 
-    NotePanelChrome(final Table detail, final TextArea body, final Label status, final Runnable submit,
+    NotePanelChrome(final Table detail, final NoteTextArea body, final Label status, final Runnable submit,
                     final Runnable refresh, final Runnable close, final Runnable cancelDraft,
                     final Runnable controls) {
         this.detail=detail; this.body=body; this.status=status;
@@ -36,26 +32,35 @@ final class NotePanelChrome {
         final Table strip=new Table(skin);
         // The host currently presents an LTR interface and exposes no layout direction.
         strip.left().padLeft(12);
-        unfold=icon(skin,"+ Note","Add note","note-pane-add",()->{
+        unfold=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.PENCIL,"Add note",()->{
             showForm(true);controls.run();
         });
+        unfold.setName("note-pane-add");
         reload=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.RELOAD,"Reload notes",refresh);
         save=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.SAVE,"Save",submit);
         cancel=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.CANCEL,"Cancel",cancelDraft);
         closePanel=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.CANCEL,"Close subquest",close);
         strip.add(closePanel).minSize(48);
-        strip.add(unfold).size(96,48);
+        strip.add(unfold).minSize(48);
         strip.add(reload).minSize(48);
         detail.add(strip).growX().minWidth(0).row();
         formSlot=detail.add((Table)null).growX().minWidth(0);detail.row();
         statusSlot=detail.add((Label)null).growX().minWidth(0);detail.row();
 
-        form.add(body).growX().minWidth(0).minHeight(80).padBottom(4).row();
+        form.add(body.viewport()).growX().minWidth(0).minHeight(80).padBottom(2).row();
         addInlineActions(form, save, cancel);
         refreshToolbar();
     }
 
     boolean isAdding() { return formSlot.getActor()!=null; }
+
+    boolean ownsDraftFocus(final Actor focus) {
+        return focus != null && focus.isDescendantOf(form);
+    }
+
+    void checkDraftResize() {
+        checkResize(form);
+    }
 
     void showForm(final boolean value) {
         final Stage stage=detail.getStage();
@@ -92,7 +97,8 @@ final class NotePanelChrome {
         final Actor focus=stage==null ? null : stage.getKeyboardFocus();
         if (focus==null || !focus.isDescendantOf(editor)) return;
         final ScrollPane pane=editor.firstAscendant(ScrollPane.class);
-        if (pane!=null && (editorWidth!=editor.getWidth() || viewportHeight!=pane.getHeight())) {
+        if (pane!=null && (editorWidth!=editor.getWidth() || editorHeight!=editor.getHeight()
+                || viewportHeight!=pane.getHeight())) {
             revealEditor(editor);
         }
     }
@@ -103,6 +109,7 @@ final class NotePanelChrome {
         if (pane==null) return;
         pane.validate();
         editorWidth=editor.getWidth();
+        editorHeight=editor.getHeight();
         viewportHeight=pane.getHeight();
         final Actor content=pane.getActor();
         if (content==null || !editor.isDescendantOf(content) || editor.getHeight()>pane.getScrollHeight()) return;
@@ -133,14 +140,4 @@ final class NotePanelChrome {
         detail.invalidateHierarchy();
     }
 
-    private static TextButton icon(final Skin skin, final String glyph, final String description,
-                                   final String actorName, final Runnable action) {
-        final TextButton button=new TextButton(glyph,skin);
-        button.setName(actorName);
-        NoteTooltip.attachAbove(button,skin,description,false);
-        button.addListener(new ChangeListener() {
-            @Override public void changed(ChangeEvent event, Actor actor) { action.run(); }
-        });
-        return button;
-    }
 }

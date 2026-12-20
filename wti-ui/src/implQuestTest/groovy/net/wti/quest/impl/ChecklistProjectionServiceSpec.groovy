@@ -22,6 +22,41 @@ class ChecklistProjectionServiceSpec extends Specification {
         root = definition(models, 'packing', ['water', 'snack'])
     }
 
+    def 'a generated grandchild belongs to its immediate parent and gates only its ancestors'() {
+        given:
+        def suffix = UUID.randomUUID().toString()
+        def water = definition(models, 'water', ['subquest-' + suffix])
+        water.children[0].key = models.newKey('', 'qchild', 'member-' + suffix)
+        models.put(water)
+        def intents = new ChecklistIntentService(models)
+
+        when:
+        def started = result { service.start(day, root.key, it) }
+        then:
+        !started.error
+        started.value.children*.nestingLevel == [0, 1, 0]
+        started.value.children*.waitingForChildren == [true, false, false]
+        started.value.children[1].memberId == null
+        started.value.children[2].canComplete()
+
+        when:
+        def leaf = models.keyFromString(started.value.children[1].liveKey)
+        def parent = models.keyFromString(started.value.children.first().liveKey)
+        then:
+        models.keyToString(leaf.parent) == models.keyToString(parent)
+        result { intents.complete(day, root.key, parent, { true }, it) }.error
+
+        when:
+        def saved = result { intents.complete(day, root.key, leaf, { true }, it) }
+        def reopened = result { service.load(day, root.key, it) }
+        then:
+        !saved.error
+        reopened.value.children*.liveKey == started.value.children*.liveKey
+        reopened.value.children*.complete == [false, true, false]
+        reopened.value.children.first().canComplete()
+        !reopened.value.root.canComplete()
+    }
+
     def 'definition browse has no owner or write and preserves member order and quantity'() {
         when:
         def answer = result { service.loadDefinition(root.key, it) }

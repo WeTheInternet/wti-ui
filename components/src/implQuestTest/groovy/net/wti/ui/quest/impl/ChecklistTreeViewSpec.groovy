@@ -531,13 +531,54 @@ class ChecklistTreeViewSpec extends Specification {
         Gdx.graphics = previousGraphics
     }
 
+    def 'a member Add has its own slot and draft independent of notes or parent completion'() {
+        given:
+        view = new ChecklistTreeView(skin, { key -> intents << key }, null, true)
+        def parent = new ChecklistSnapshot.Entry('parent', 'p', 'Parent', null, 1, null, false, false, 'member', 0, true)
+        def leaf = new ChecklistSnapshot.Entry('leaf', 'l', 'Leaf', null, 1, null, false, false, null, 1, false)
+        view.setGoal('a', new ChecklistSnapshot(snapshot('a').root, [parent, leaf], true))
+        def add = new TextButton('+', skin)
+        def deeper = new TextButton('+', skin)
+        def draft = new Label('New child', skin)
+        def center = { a -> a.localToStageCoordinates(new Vector2(a.width, a.height).scl(0.5f)) }
+
+        when:
+        view.setSize(640, 800)
+        view.setGoalAuthoring('a', 'parent', add, null)
+        view.setGoalAuthoring('a', 'leaf', deeper, null)
+        view.validate()
+        then:
+        view.findActor('task:parent').disabled
+        !view.findActor('task:leaf').disabled
+        add.width == 48 && deeper.height == 48
+        Math.abs(center(add).x - center(deeper).x) <= 1
+        center(view.findActor('task:leaf')).x > center(view.findActor('task:parent')).x
+
+        when:
+        view.setGoalAuthoring('a', 'leaf', null, draft)
+        view.findActor('goal:a').fire(new ChangeListener.ChangeEvent())
+        then:
+        view.isExpanded('a')
+        draft.isDescendantOf(view)
+        !deeper.isDescendantOf(view)
+        add.isDescendantOf(view)
+        intents.empty
+
+        when:
+        view.setGoalAuthoring('a', 'leaf', null, null)
+        view.setGoalAuthoring('a', 'parent', null, null)
+        then:
+        !draft.isDescendantOf(view)
+        !add.isDescendantOf(view)
+    }
+
     def 'an offered child Add shares the expanded heading and reserves its slot during drafting'() {
         given:
         view.setGoal('a', snapshot('a'))
         view.setGoal('history', snapshot('history', false, false))
         view.setSize(640, 800)
-        def add = new TextButton('+ Subquest', skin)
-        def buttons = { actors(view).findAll { it instanceof TextButton && it.text.toString() == '+ Subquest' } }
+        def add = new TextButton('+', skin)
+        def buttons = { actors(view).findAll { it instanceof TextButton && it.text.toString() == '+' } }
         def count = { actors(view.children.first()).find { it instanceof Label && it.text.toString() == '0/1' } }
         def center = { actor -> actor.localToStageCoordinates(new Vector2(actor.width, actor.height).scl(0.5f)) }
 
@@ -554,7 +595,7 @@ class ChecklistTreeViewSpec extends Specification {
         buttons() == [add]
         Math.abs(center(add).y - before.y) <= 1
         center(add).x > before.x
-        add.width >= 140 && add.height >= 48
+        add.width >= 48 && add.height >= 48
 
         when:
         view.findActor('goal:a').fire(new ChangeListener.ChangeEvent())
@@ -732,8 +773,12 @@ class ChecklistTreeViewSpec extends Specification {
         skin.add('default', new TextField.TextFieldStyle(labelStyle.font,
                 com.badlogic.gdx.graphics.Color.WHITE, null, null, null))
         skin.add('lifequest-note-tooltip', new TextTooltip.TextTooltipStyle(labelStyle, null))
-        ['SAVE', 'CANCEL', 'TRASH', 'RELOAD'].each {
-            skin.add('lifequest-note-toolbar-' + it, new com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable())
+        def regular = skin.get(TextButton.TextButtonStyle)
+        regular.up = new TextureRegionDrawable()
+        regular.over = new TextureRegionDrawable()
+        regular.down = new TextureRegionDrawable()
+        NoteToolbarIcon.Kind.values().each { kind ->
+            skin.add('lifequest-note-toolbar-' + kind.name(), new TextureRegionDrawable())
         }
         def oldGraphics = com.badlogic.gdx.Gdx.graphics
         com.badlogic.gdx.Gdx.graphics = Stub(com.badlogic.gdx.Graphics) { getWidth() >> 800; getHeight() >> 600 }
@@ -763,6 +808,13 @@ class ChecklistTreeViewSpec extends Specification {
         }
         find('Save') == null
         def header = find('Reload notes').parent
+        def pencil = find('note-pane-add')
+        pencil instanceof ImageButton
+        pencil.style.imageUp.is(skin.get('lifequest-note-toolbar-PENCIL', TextureRegionDrawable))
+        pencil.style.up == null
+        pencil.style.over.is(regular.over)
+        pencil.style.focused.is(regular.over)
+        pencil.style.down.is(regular.down)
 
         when:
         def fourthRow = find('quest-saved-note:R004').parent
@@ -776,8 +828,11 @@ class ChecklistTreeViewSpec extends Specification {
         view.validate()
 
         then:
-        editor.parent.is(fourthRow)
+        editor.isDescendantOf(fourthRow)
         actionStrip.isDescendantOf(fourthRow)
+        pencil.width == 48 && pencil.height == 48
+        find('Save').style.up == null
+        find('Save').width >= 48 && find('Save').height >= 48
         find('Cancel').parent.is(actionStrip)
         find('Delete note').parent.is(actionStrip)
         !actionStrip.isDescendantOf(header)
@@ -795,8 +850,8 @@ class ChecklistTreeViewSpec extends Specification {
         find('quest-saved-note:R004').parent.is(fourthRow)
         find('quest-note-edit') == null
         def body = find('quest-note-text')
-        find('Save').parent.parent.is(body.parent)
-        find('Cancel').parent.parent.is(body.parent)
+        body.isDescendantOf(find('Save').parent.parent)
+        body.isDescendantOf(find('Cancel').parent.parent)
         !find('Save').isDescendantOf(header)
 
         cleanup:
