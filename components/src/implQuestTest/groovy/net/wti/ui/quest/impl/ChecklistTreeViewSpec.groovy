@@ -891,6 +891,54 @@ class ChecklistTreeViewSpec extends Specification {
         width << [640, 800]
     }
 
+    def 'append follows the selected subtree and rename stays at its title at #width px'() {
+        given:
+        view = new ChecklistTreeView(skin, { key -> intents << key }, null, true)
+        def children = [0, 1, 2, 1, 0].withIndex().collect { depth, i ->
+            new ChecklistSnapshot.Entry("q$i", "l$i", "Item $i", null, 1, null, false, false, "m$i", depth, false)
+        }
+        view.setGoal('a', new ChecklistSnapshot(snapshot('a').root, children, true))
+        view.setSize(width, 780)
+        def add = new TextButton('+', skin)
+        def draft = new Label('Draft', skin)
+        draft.name = 'new-subquest-inline'
+        def rename = new Label('Rename', skin)
+        rename.name = 'rename-quest-inline'
+        def pos = { actor -> actor.localToStageCoordinates(new Vector2()) }
+        def task = { i -> view.findActor('task:q' + i) }
+
+        when:
+        view.setGoalAuthoring('a', 'q1', add, draft)
+        view.validate()
+
+        then:
+        pos(task(2)).y > pos(draft).y
+        pos(draft).y > pos(task(3)).y
+        Math.abs(pos(draft).x - pos(task(2)).x) <= 1
+
+        when:
+        view.setGoalAuthoring('a', 'q1', add, rename)
+        view.validate()
+
+        then:
+        !draft.isDescendantOf(view)
+        pos(task(1)).y > pos(rename).y
+        pos(rename).y > pos(task(2)).y
+
+        when:
+        view.setGoalAuthoring('a', 'q1', add, null)
+        view.setGoalAuthoring('a', null, rename)
+        view.validate()
+
+        then:
+        pos(view.findActor('goal:a')).y > pos(rename).y
+        pos(rename).y > pos(task(0)).y
+        intents.empty
+
+        where:
+        width << [640, 800]
+    }
+
     def 'a member Add has its own slot and draft independent of notes or parent completion'() {
         given:
         view = new ChecklistTreeView(skin, { key -> intents << key }, null, true)
