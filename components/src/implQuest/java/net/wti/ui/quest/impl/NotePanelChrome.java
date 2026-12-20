@@ -25,6 +25,7 @@ final class NotePanelChrome {
     private boolean editing;
     private final Cell<Table> formSlot;
     private final Cell<Label> statusSlot;
+    private float editorWidth, viewportHeight;
 
     NotePanelChrome(final Table detail, final TextArea body, final Label status, final Runnable submit,
                     final Runnable refresh, final Runnable close, final Runnable cancelDraft,
@@ -85,11 +86,24 @@ final class NotePanelChrome {
         }
     }
 
+    // Only follow a focused row on resize. Normal scrolling belongs to the user.
+    void checkResize(Actor editor) {
+        final Stage stage=editor.getStage();
+        final Actor focus=stage==null ? null : stage.getKeyboardFocus();
+        if (focus==null || !focus.isDescendantOf(editor)) return;
+        final ScrollPane pane=editor.firstAscendant(ScrollPane.class);
+        if (pane!=null && (editorWidth!=editor.getWidth() || viewportHeight!=pane.getHeight())) {
+            revealEditor(editor);
+        }
+    }
+
     // Focus reveals the field alone. Include its actions when both fit in the viewport.
-    static void revealEditor(Actor editor) {
+    void revealEditor(Actor editor) {
         final ScrollPane pane=editor.firstAscendant(ScrollPane.class);
         if (pane==null) return;
         pane.validate();
+        editorWidth=editor.getWidth();
+        viewportHeight=pane.getHeight();
         final Actor content=pane.getActor();
         if (content==null || !editor.isDescendantOf(content) || editor.getHeight()>pane.getScrollHeight()) return;
         // Scene2D coordinates start at the bottom, while scrollY starts at the top.

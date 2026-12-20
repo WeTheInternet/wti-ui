@@ -397,7 +397,7 @@ class ChecklistTreeViewSpec extends Specification {
         }
         def notes = Mock(ChecklistTreeView.Notes)
         view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
-        def child = new ChecklistSnapshot.Entry('child', 'live-child', 'Child', null,
+        def child = new ChecklistSnapshot.Entry('child', 'live-child', 'Wrapping ' * 18, null,
                 1, null, false, false, 'child-member')
         view.setGoal('packing', new ChecklistSnapshot(snapshot('packing').root, [child], true))
         def pane = new ScrollPane(view, skin)
@@ -412,7 +412,9 @@ class ChecklistTreeViewSpec extends Specification {
 
         then:
         1 * notes.load('packing', 'child-member', _) >> { root, member, done ->
-            def saved = (1..16).collect { new ChecklistTreeView.NoteItem("n$it", it, "Saved $it") }
+            def saved = (1..16).collect {
+                new ChecklistTreeView.NoteItem("n$it", it, it == 3 ? 'Earlier note ' * 14 : "Saved $it")
+            }
             done.accept(new ChecklistTreeView.NoteResult(16L, saved, null))
         }
 
@@ -429,6 +431,9 @@ class ChecklistTreeViewSpec extends Specification {
         def edit = view.findActor('quest-note-edit')
         edit.text = 'Unsent fourth draft'
         def actions = ['Save', 'Cancel', 'Delete note'].collect { view.findActor(it) }
+        def initialHeight = open.height
+        def third = view.findActor('quest-saved-note:n3')
+        def initialThirdHeight = third.height
 
         then:
         stage.keyboardFocus.is(edit)
@@ -436,6 +441,13 @@ class ChecklistTreeViewSpec extends Specification {
             pane.setSize(width, 220)
             pane.validate()
             pane.layout()
+            stage.act(0f)
+            pane.validate()
+            pane.layout()
+            if (width == 640) {
+                assert open.height > initialHeight
+                assert third.height > initialThirdHeight
+            }
             assert pane.getScrollY() > 0
             def top = edit.localToStageCoordinates(new Vector2(0, edit.height)).y
             def bottom = edit.localToStageCoordinates(new Vector2()).y
@@ -447,6 +459,13 @@ class ChecklistTreeViewSpec extends Specification {
             assert positions[0].x + actions[0].width <= positions[1].x
             assert positions[1].x + actions[1].width <= positions[2].x
             assert actions.every { it.width >= 36 && it.height >= 36 }
+            if (width == 800) {
+                // Start the resize with the action strip just inside the lower edge.
+                pane.scrollY = view.height - actions.first().localToAscendantCoordinates(view, new Vector2()).y - pane.height
+                pane.updateVisualScroll()
+                pane.layout()
+                assert Math.abs(actions.first().localToStageCoordinates(new Vector2()).y) <= 1
+            }
         }
 
         when:

@@ -164,6 +164,17 @@ final class ChecklistNoteRow extends Table {
 
     boolean hasOpenNotePanel() { return editorShown; }
 
+    @Override public void act(float delta) {
+        super.act(delta);
+        final Composer composer=currentComposer;
+        if (composer==null || composer.chrome==null) return;
+        if (composer.chrome.isAdding()) {
+            composer.chrome.checkResize(composer.body.getParent());
+        } else if (composer.active!=null && !composer.active.delete && composer.active.edit!=null) {
+            composer.chrome.checkResize(composer.active.noteSlot.getTable());
+        }
+    }
+
     CheckBox completionCheckbox() { return checkbox; }
 
     boolean mayLeave() {
@@ -539,7 +550,7 @@ final class ChecklistNoteRow extends Table {
                         edit.setDisabled(false);
                         getStage().setKeyboardFocus(edit);
                         edit.setCursorPosition(edit.getText().length());
-                        if (chrome!=null) NotePanelChrome.revealEditor(noteSlot.getTable());
+                        if (chrome!=null) chrome.revealEditor(noteSlot.getTable());
                     }
                 }
                 panel.invalidateHierarchy();
