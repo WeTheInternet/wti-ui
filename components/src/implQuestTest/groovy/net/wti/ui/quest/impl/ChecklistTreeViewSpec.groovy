@@ -511,6 +511,20 @@ class ChecklistTreeViewSpec extends Specification {
         then:
         stage.keyboardFocus.name == 'Reload notes'
 
+        when:
+        view.findActor('note-pane-add').fire(new ChangeListener.ChangeEvent())
+        assert stage.keyboardFocus.name == 'quest-note-text'
+        stage.keyDown(Input.Keys.TAB)
+        stage.keyUp(Input.Keys.TAB)
+        assert stage.keyboardFocus.name == 'Cancel'
+        stage.keyDown(Input.Keys.ENTER)
+        stage.keyUp(Input.Keys.ENTER)
+
+        then:
+        stage.keyboardFocus?.name == 'note-pane-add'
+        view.findActor('quest-note-text') == null
+        0 * notes._
+
         cleanup:
         scope?.dispose()
         stage?.dispose()

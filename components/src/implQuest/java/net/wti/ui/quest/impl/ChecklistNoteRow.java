@@ -335,7 +335,8 @@ final class ChecklistNoteRow extends Table {
         private void cancelDraft() {
             if (loading) return;
             final Stage stage=getStage();
-            final boolean restoreFocus=stage!=null && stage.getKeyboardFocus()==body;
+            final Actor focus=stage==null ? null : stage.getKeyboardFocus();
+            final boolean restoreFocus=focus!=null && focus.isDescendantOf(body.getParent());
             body.setText("");attemptId=null;attemptText=null;
             chrome.showForm(false);setStatus("");controls();
             if (restoreFocus && stage.getKeyboardFocus()==null) chrome.focusAdd();
