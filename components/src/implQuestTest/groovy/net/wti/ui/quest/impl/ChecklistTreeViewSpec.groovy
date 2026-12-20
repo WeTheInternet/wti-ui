@@ -10,9 +10,11 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.math.Vector2
 import com.badlogic.gdx.scenes.scene2d.Group
 import com.badlogic.gdx.scenes.scene2d.Stage
+import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.*
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable
+import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import net.wti.quest.api.ChecklistSnapshot
 import net.wti.quest.api.QuestStatus
@@ -377,9 +379,7 @@ class ChecklistTreeViewSpec extends Specification {
         intents.empty
     }
 
-    def 'editing the fourth saved note keeps actions beside its draft through resize, scroll and cancelled deletion'() {
-        given:
-        def previousGraphics = Gdx.graphics
+    private Stage noteStage() {
         Gdx.graphics = Stub(Graphics) { getWidth() >> 800; getHeight() >> 480 }
         def viewport = new ScreenViewport() {
             @Override void update(int width, int height, boolean center) {
@@ -387,14 +387,108 @@ class ChecklistTreeViewSpec extends Specification {
                 setScreenBounds(0, 0, width, height)
             }
         }
-        def stage = new Stage(viewport, Stub(Batch))
-        def scope = new net.wti.ui.controls.focus.KeyboardFocusScope(stage)
         def label = skin.get(Label.LabelStyle)
         skin.add('default', new TextField.TextFieldStyle(label.font, Color.WHITE, null, null, null))
         skin.add('lifequest-note-tooltip', new TextTooltip.TextTooltipStyle(label, null))
         NoteToolbarIcon.Kind.values().each { kind ->
             skin.add('lifequest-note-toolbar-' + kind.name(), new TextureRegionDrawable())
         }
+        new Stage(viewport, Stub(Batch)) {
+            @Override Vector2 screenToStageCoordinates(Vector2 point) { point }
+        }
+    }
+
+    def 'click and F2 switch clean notes but return to the unsaved edit with local guidance'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def scope = new net.wti.ui.controls.focus.KeyboardFocusScope(stage)
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def child = new ChecklistSnapshot.Entry('child', 'live-child', 'Child', null,
+                1, null, false, false, 'child-member')
+        view.setGoal('packing', new ChecklistSnapshot(snapshot('packing').root, [child], true))
+        view.setSize(640, 480)
+        stage.addActor(view)
+        def click = { String id ->
+            view.validate()
+            def actor = view.findActor('quest-saved-note:' + id)
+            def at = actor.localToStageCoordinates(new Vector2(actor.width, actor.height).scl(0.5f))
+            assert stage.touchDown(at.x as int, at.y as int, 0, Input.Buttons.LEFT)
+            stage.touchUp(at.x as int, at.y as int, 0, Input.Buttons.LEFT)
+        }
+        def f2 = { String id ->
+            stage.setKeyboardFocus(view.findActor('quest-saved-note:' + id))
+            stage.keyDown(Input.Keys.F2)
+            stage.keyUp(Input.Keys.F2)
+        }
+
+        when:
+        view.findActor('open:task:child').fire(new ChangeListener.ChangeEvent())
+        view.validate()
+
+        then:
+        1 * notes.load('packing', 'child-member', _) >> { root, member, done ->
+            done.accept(new ChecklistTreeView.NoteResult(0L, [], null))
+        }
+        def empty = actors(view).find { it instanceof Label && it.text.toString() == 'No notes yet.' }
+        empty.labelAlign == Align.center && empty.lineAlign == Align.center
+        empty.getTouchable() == Touchable.disabled
+        empty.localToStageCoordinates(new Vector2(0, empty.height)).y <=
+                view.findActor('note-pane-add').localToStageCoordinates(new Vector2()).y
+
+        when:
+        view.findActor('Reload notes').fire(new ChangeListener.ChangeEvent())
+        click('a')
+        click('b')
+
+        then:
+        1 * notes.load('packing', 'child-member', _) >> { root, member, done ->
+            done.accept(new ChecklistTreeView.NoteResult(2L, [
+                    new ChecklistTreeView.NoteItem('a', 1L, 'First'),
+                    new ChecklistTreeView.NoteItem('b', 2L, 'Second')], null))
+        }
+        stage.keyboardFocus.text == 'Second'
+        view.findActor('quest-saved-note:a') != null
+        empty.stage == null
+
+        when:
+        f2('a')
+        def editor = view.findActor('quest-note-edit')
+        assert editor.text == 'First'
+        editor.text = 'Unsent changes'
+        editor.setCursorPosition(3)
+        click('b')
+
+        then:
+        1 * notes.switchBlocked()
+        stage.keyboardFocus.is(editor)
+        editor.text == 'Unsent changes' && editor.cursorPosition == 3
+        actors(view.findActor('Save').parent.parent).any {
+            it instanceof Label && it.text.toString() == 'Save or cancel this edit first.'
+        }
+
+        when:
+        f2('b')
+
+        then:
+        1 * notes.switchBlocked()
+        stage.keyboardFocus.is(editor)
+        editor.text == 'Unsent changes'
+        intents.empty
+        0 * notes._
+
+        cleanup:
+        scope?.dispose()
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+    }
+
+    def 'editing the fourth saved note keeps actions beside its draft through resize, scroll and cancelled deletion'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def scope = new net.wti.ui.controls.focus.KeyboardFocusScope(stage)
         def notes = Mock(ChecklistTreeView.Notes)
         view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
         def child = new ChecklistSnapshot.Entry('child', 'live-child', 'Wrapping ' * 18, null,

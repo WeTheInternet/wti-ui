@@ -18,6 +18,8 @@ import java.util.function.Consumer;
 public final class ChecklistTreeView extends Table {
     private final Map<String, ChecklistGoalView> goals = new LinkedHashMap<>();
     public interface Notes {
+        /** A switch was refused to protect unsaved input. Never passes note contents or IDs. */
+        default void switchBlocked() {}
         void load(String rootKey, String memberId, Consumer<NoteResult> done);
         void append(String rootKey, String memberId, long revision, String id, String text, Consumer<NoteResult> done);
         void change(String rootKey,String memberId,long revision,String id,String target,String text,boolean delete,Consumer<NoteResult> done);

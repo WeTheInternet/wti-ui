@@ -5,9 +5,11 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Timer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -364,7 +366,13 @@ final class ChecklistNoteRow extends Table {
             revision=result.revision;count=result.notes.size();
             saved.clearChildren();
             if (chrome==null) saved.add(label("Saved notes")).growX().minWidth(0).row();
-            if(count==0) saved.add(label("No notes yet.")).growX().minWidth(0).row();
+            if (count == 0) {
+                final Label empty = label("No notes yet.");
+                empty.setAlignment(Align.center);
+                empty.setTouchable(Touchable.disabled);
+                empty.getColor().a = .8f;
+                saved.add(empty).growX().minWidth(0).padBottom(4).row();
+            }
             for(final ChecklistTreeView.NoteItem item:result.notes) {
                 final Actor value=chrome==null ? label(item.text) : new NoteSummaryButton(item.text,getSkin());
                 value.setName("quest-saved-note:"+item.id);
@@ -494,12 +502,39 @@ final class ChecklistNoteRow extends Table {
             void beginEdit() {
                 if (recoveryBlocksNewMutation()) return;
                 // A long press already claimed the entry menu; its release must not start editing.
-                if(loading||active!=null)return;
+                if (loading || active == this || (active != null && chrome == null)) return;
+                if (active != null) {
+                    if (active.hasUncommittedEdit()) {
+                        notes.switchBlocked();
+                        active.revealBlockedEdit();
+                        return;
+                    }
+                    active.cancel();
+                }
                 if(chrome!=null && chrome.isAdding()) {
-                    if(!body.getText().isEmpty()) {setStatus("Save or discard this draft first.");return;}
+                    if (!body.getText().isEmpty()) {
+                        notes.switchBlocked();
+                        setStatus("Save or discard this draft first.");
+                        refocusDraft();
+                        chrome.revealEditor(status);
+                        return;
+                    }
                     chrome.showForm(false);
                 }
                 active=this;controls();form(false);
+            }
+            private void revealBlockedEdit() {
+                // Preserve any existing recovery instructions and the current caret/selection.
+                if (feedback.getText().length() == 0) {
+                    feedback.setText(delete ? "Confirm or cancel deletion first." : "Save or cancel this edit first.");
+                }
+                final Stage stage = getStage();
+                if (stage != null) {
+                    if (edit != null && !edit.isDisabled()) stage.setKeyboardFocus(edit);
+                    else stage.setKeyboardFocus(commit.isDisabled() ? cancel : commit);
+                    chrome.revealEditor(noteSlot.getTable());
+                    chrome.revealEditor(panel);
+                }
             }
             void openMenu(){
                 if(loading||active!=null||recoveryBlocksNewMutation())return;
