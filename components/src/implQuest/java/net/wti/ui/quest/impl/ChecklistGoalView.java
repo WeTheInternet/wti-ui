@@ -231,7 +231,9 @@ final class ChecklistGoalView extends Table {
         } else if (snapshot.getChildren().isEmpty()) {
             add(task(snapshot.getRoot(),false,retainedRows)).growX().minWidth(0).minHeight(48);
             if (authoringAdd != null) {
-                add(authoringAdd).minSize(36);
+                add(authoringAdd).size(36).right().padRight(4);
+            } else if (authoringDraft != null) {
+                add().width(36).padRight(4);
             }
             row();
             if (authoringDraft != null) {
@@ -310,7 +312,7 @@ final class ChecklistGoalView extends Table {
         if (authoringDraft != null) {
             body.add(authoringDraft).growX().minWidth(0).padTop(4).row();
         } else if (authoringAdd != null) {
-            body.add(authoringAdd).minSize(36).left().padTop(4).row();
+            body.add(authoringAdd).size(36).right().pad(4, 0, 0, 4).row();
         }
         return body;
     }
