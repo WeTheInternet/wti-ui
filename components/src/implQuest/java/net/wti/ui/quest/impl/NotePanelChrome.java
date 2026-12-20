@@ -70,9 +70,15 @@ final class NotePanelChrome {
         detail.invalidateHierarchy();
         if (value && stage!=null) {
             form.setZIndex(1);
-            stage.setKeyboardFocus(body);
-            revealEditor(form);
+            focusDraft();
         }
+    }
+
+    void focusDraft() {
+        final Stage stage = body.getStage();
+        if (stage == null || body.isDisabled()) return;
+        stage.setKeyboardFocus(body);
+        revealEditor(form);
     }
 
     void focusAdd() {
@@ -103,7 +109,7 @@ final class NotePanelChrome {
         }
     }
 
-    // Focus reveals the field alone. Include its actions when both fit in the viewport.
+    // Keep the resize measurements on the whole row, even when only its focused control fits.
     void revealEditor(Actor editor) {
         final ScrollPane pane=editor.firstAscendant(ScrollPane.class);
         if (pane==null) return;
@@ -112,10 +118,23 @@ final class NotePanelChrome {
         editorHeight=editor.getHeight();
         viewportHeight=pane.getHeight();
         final Actor content=pane.getActor();
-        if (content==null || !editor.isDescendantOf(content) || editor.getHeight()>pane.getScrollHeight()) return;
+        if (content==null || !editor.isDescendantOf(content)) return;
+        final float available = pane.getScrollHeight();
+        Actor target = editor;
+        float height = editorHeight;
+        // A new note's status is the next row below the form. Saved notes already include feedback.
+        if (editor == form && statusSlot.getActor() != null) height += status.getHeight();
+        if (height > available) {
+            final Stage stage = editor.getStage();
+            final Actor focus = stage == null ? null : stage.getKeyboardFocus();
+            if (focus == null || !focus.isDescendantOf(editor)) return;
+            target = focus instanceof NoteTextArea ? ((NoteTextArea) focus).viewport() : focus;
+            height = target.getHeight();
+        }
         // Scene2D coordinates start at the bottom, while scrollY starts at the top.
-        final float bottom=content.getHeight()-editor.localToAscendantCoordinates(content,new Vector2()).y;
-        pane.setScrollY(MathUtils.clamp(pane.getScrollY(),bottom-pane.getScrollHeight(),bottom-editor.getHeight()));
+        final float top = content.getHeight() - target.localToAscendantCoordinates(content,
+                new Vector2(0, target.getHeight())).y;
+        pane.setScrollY(MathUtils.clamp(pane.getScrollY(), top + Math.min(height, available) - available, top));
         pane.updateVisualScroll();
     }
 

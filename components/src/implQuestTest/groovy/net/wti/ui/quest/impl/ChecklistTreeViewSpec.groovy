@@ -484,6 +484,82 @@ class ChecklistTreeViewSpec extends Specification {
         Gdx.graphics = previousGraphics
     }
 
+    def 'blocked switch to #destination keeps #mode focus visible in a short board'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def scope = new net.wti.ui.controls.focus.KeyboardFocusScope(stage)
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def children = ['first', 'second'].collect { id ->
+            new ChecklistSnapshot.Entry(id, 'live-' + id, id, null, 1, null, false, false, id + '-member')
+        }
+        view.setGoal('packing', new ChecklistSnapshot(snapshot('packing').root, children, true))
+        def pane = new ScrollPane(view, skin)
+        pane.setScrollingDisabled(true, false)
+        pane.setSize(640, 100)
+        stage.addActor(pane)
+
+        when:
+        view.findActor('open:task:first').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'first-member', _) >> { root, member, done ->
+            def saved = (1..12).collect { new ChecklistTreeView.NoteItem("n$it", it, "Saved $it") }
+            done.accept(new ChecklistTreeView.NoteResult(12L, saved, null))
+        }
+
+        when:
+        view.findActor(mode == 'new' ? 'note-pane-add' : 'quest-saved-note:n1').fire(new ChangeListener.ChangeEvent())
+        def editor = stage.keyboardFocus
+        def draft = 'Unsent line\n' * 12
+        editor.text = draft
+        editor.setCursorPosition(draft.length())
+        pane.validate()
+        stage.act(0f)
+        if (mode == 'delete') {
+            stage.keyDown(Input.Keys.F8)
+            stage.keyUp(Input.Keys.F8)
+        }
+        def focus = stage.keyboardFocus
+        if (destination == 'title') {
+            def title = view.findActor('open:task:second')
+            stage.setKeyboardFocus(title)
+            title.fire(new ChangeListener.ChangeEvent())
+        } else {
+            stage.setKeyboardFocus(view.findActor('quest-saved-note:n12'))
+            stage.keyDown(Input.Keys.F2)
+            stage.keyUp(Input.Keys.F2)
+        }
+        pane.validate()
+        stage.act(0f)
+        pane.layout()
+
+        then:
+        1 * notes.switchBlocked()
+        0 * notes._
+        stage.keyboardFocus.is(focus)
+        editor.text == draft
+        def target = mode == 'delete' ? focus : editor.viewport()
+        def bottom = target.localToStageCoordinates(new Vector2()).y
+        bottom >= 0 && bottom + target.height <= pane.height
+        actors(view).any { it instanceof Label && it.text.toString() == guidance }
+        intents.empty
+
+        cleanup:
+        scope?.dispose()
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+
+        where:
+        mode     | destination | guidance
+        'edit'   | 'title'     | 'Save or cancel this edit first.'
+        'edit'   | 'note'      | 'Save or cancel this edit first.'
+        'new'    | 'title'     | 'Save or discard this draft first.'
+        'new'    | 'note'      | 'Save or discard this draft first.'
+        'delete' | 'note'      | 'Confirm or cancel deletion first.'
+    }
+
     def 'editing the fourth saved note keeps actions beside its draft through resize, scroll and cancelled deletion'() {
         given:
         def previousGraphics = Gdx.graphics

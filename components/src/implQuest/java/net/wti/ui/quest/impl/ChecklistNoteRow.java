@@ -193,7 +193,7 @@ final class ChecklistNoteRow extends Table {
     CheckBox completionCheckbox() { return checkbox; }
 
     boolean mayLeave() {
-        return currentComposer == null || currentComposer.mayLeave();
+        return currentComposer == null || currentComposer.mayLeave(false);
     }
 
     boolean reloadIfOpen() {
@@ -203,7 +203,7 @@ final class ChecklistNoteRow extends Table {
     }
 
     boolean dismissForSwitch() {
-        if (!mayLeave()) return false;
+        if (currentComposer != null && !currentComposer.mayLeave(true)) return false;
         if (editorShown) close();
         return true;
     }
@@ -211,8 +211,6 @@ final class ChecklistNoteRow extends Table {
     private void closeFromTitle() {
         if (dismissForSwitch()) {
             if(title!=null && getStage()!=null)getStage().setKeyboardFocus(title);
-        } else if(currentComposer!=null && overflowDetail==null) {
-            currentComposer.refocusDraft();
         }
     }
 
@@ -333,18 +331,18 @@ final class ChecklistNoteRow extends Table {
             invalidateHierarchy();
         }
 
-        private boolean mayLeave() {
+        private boolean mayLeave(boolean switching) {
             if ((!loading || readingNotes) && body.getText().isEmpty()
                     && (active==null || !active.hasUncommittedEdit())) return true;
-            setStatus(loading && !readingNotes ? "Waiting for save…" : "Save or discard this draft first.");
+            final boolean restore = switching && chrome != null && !loading;
+            if (restore) notes.switchBlocked();
+            if (restore && active != null) {
+                active.revealBlockedEdit();
+            } else {
+                setStatus(loading && !readingNotes ? "Waiting for save…" : "Save or discard this draft first.");
+                if (restore) chrome.focusDraft();
+            }
             return false;
-        }
-
-        private void refocusDraft() {
-            if (loading || getStage()==null) return;
-            final TextArea input=active==null ? body : active.edit;
-            if(input!=null && !input.isDisabled() && input.getStage()==getStage())
-                getStage().setKeyboardFocus(input);
         }
 
         private void cancelDraft() {
@@ -503,24 +501,9 @@ final class ChecklistNoteRow extends Table {
                 if (recoveryBlocksNewMutation()) return;
                 // A long press already claimed the entry menu; its release must not start editing.
                 if (loading || active == this || (active != null && chrome == null)) return;
-                if (active != null) {
-                    if (active.hasUncommittedEdit()) {
-                        notes.switchBlocked();
-                        active.revealBlockedEdit();
-                        return;
-                    }
-                    active.cancel();
-                }
-                if(chrome!=null && chrome.isAdding()) {
-                    if (!body.getText().isEmpty()) {
-                        notes.switchBlocked();
-                        setStatus("Save or discard this draft first.");
-                        refocusDraft();
-                        chrome.revealEditor(status);
-                        return;
-                    }
-                    chrome.showForm(false);
-                }
+                if (chrome != null && !mayLeave(true)) return;
+                if (active != null) active.cancel();
+                if (chrome != null && chrome.isAdding()) chrome.showForm(false);
                 active=this;controls();form(false);
             }
             private void revealBlockedEdit() {
@@ -533,7 +516,6 @@ final class ChecklistNoteRow extends Table {
                     if (edit != null && !edit.isDisabled()) stage.setKeyboardFocus(edit);
                     else stage.setKeyboardFocus(commit.isDisabled() ? cancel : commit);
                     chrome.revealEditor(noteSlot.getTable());
-                    chrome.revealEditor(panel);
                 }
             }
             void openMenu(){
