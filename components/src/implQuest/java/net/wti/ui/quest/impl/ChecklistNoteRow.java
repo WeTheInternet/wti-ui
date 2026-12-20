@@ -194,7 +194,7 @@ final class ChecklistNoteRow extends Table {
     CheckBox completionCheckbox() { return checkbox; }
 
     boolean mayLeave() {
-        return currentComposer == null || currentComposer.mayLeave(false);
+        return currentComposer == null || currentComposer.mayLeave();
     }
 
     boolean reloadIfOpen() {
@@ -209,7 +209,7 @@ final class ChecklistNoteRow extends Table {
     }
 
     boolean dismissForSwitch() {
-        if (currentComposer != null && !currentComposer.mayLeave(true)) return false;
+        if (!mayLeave()) return false;
         if (editorShown) close();
         return true;
     }
@@ -342,14 +342,16 @@ final class ChecklistNoteRow extends Table {
                     && (active==null || !active.hasUncommittedEdit());
         }
 
-        private boolean mayLeave(boolean switching) {
+        private boolean mayLeave() {
             if (canClose()) return true;
-            final boolean restore = switching && chrome != null && !loading;
+            final boolean restore = chrome != null && !loading;
             if (restore) notes.switchBlocked();
             if (needsReload) {
                 if (restore) chrome.focusReload();
             } else if (restore && active != null) {
                 active.revealBlockedEdit();
+            } else if (restore && chrome.isAdding()) {
+                chrome.showBlockedDraft();
             } else {
                 setStatus(loading && !readingNotes ? "Waiting for save…" : "Save or discard this draft first.");
                 if (restore) chrome.focusDraft();
@@ -491,6 +493,7 @@ final class ChecklistNoteRow extends Table {
             final Actor savedText;
             final Table panel=new Table(getSkin());
             final Label feedback=label("");
+            Label editWarning;
             String id, pendingText;
             NoteTextArea edit;
             Button commit,cancel;
@@ -517,7 +520,7 @@ final class ChecklistNoteRow extends Table {
                 if (recoveryBlocksNewMutation()) return;
                 // A long press already claimed the entry menu; its release must not start editing.
                 if (loading || active == this || (active != null && chrome == null)) return;
-                if (chrome != null && !mayLeave(true)) return;
+                if (chrome != null && !mayLeave()) return;
                 if (active != null) active.cancel();
                 if (chrome != null && chrome.isAdding()) {
                     chrome.showForm(false);
@@ -528,7 +531,11 @@ final class ChecklistNoteRow extends Table {
             private void revealBlockedEdit() {
                 // Preserve any existing recovery instructions and the current caret/selection.
                 if (feedback.getText().length() == 0) {
-                    feedback.setText(delete ? "Confirm or cancel deletion first." : "Save or cancel this edit first.");
+                    if (!delete && editWarning != null) {
+                        editWarning.setText("Save or cancel this edit first.");
+                    } else {
+                        feedback.setText("Confirm or cancel deletion first.");
+                    }
                 }
                 final Stage stage = getStage();
                 if (stage != null) {
@@ -574,7 +581,7 @@ final class ChecklistNoteRow extends Table {
                     trash=NoteToolbarIcon.create(getSkin(),NoteToolbarIcon.Kind.TRASH,"Delete note",()->{
                         if(active==this && !loading && !retryOnly && !conflict) form(true);
                     });
-                    NotePanelChrome.addInlineActions(panel, commit, cancel, trash);
+                    editWarning = NotePanelChrome.addInlineActions(panel, commit, cancel, trash);
                     panel.add(feedback).growX().minWidth(0).row();
                 } else {
                     if(chrome!=null) {
@@ -639,6 +646,9 @@ final class ChecklistNoteRow extends Table {
             void send(){
                 if(active!=this||loading||conflict||(!retryOnly&&recoveryBlocksNewMutation()))return;
                 final String value=delete?"":edit.getText();
+                if (editWarning != null) {
+                    editWarning.setText("");
+                }
                 if(!delete&&claimMenu!=null&&id==null&&value.equals(item.text)){cancel();return;}
                 if(!delete&&value.trim().isEmpty()){feedback.setText("Enter note text before saving.");return;}
                 if(id==null||(!retryOnly&&!value.equals(pendingText))){

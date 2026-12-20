@@ -1,9 +1,11 @@
 package net.wti.ui.quest.impl;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
@@ -16,6 +18,7 @@ final class NotePanelChrome {
     private final Table detail, form;
     private final NoteTextArea body;
     private final Label status;
+    private final Label draftWarning;
     private final Button unfold, reload;
     private final Button save, cancel, closePanel;
     private boolean editing;
@@ -48,7 +51,7 @@ final class NotePanelChrome {
         statusSlot=detail.add((Label)null).growX().minWidth(0);detail.row();
 
         form.add(body.viewport()).growX().minWidth(0).minHeight(80).padBottom(2).row();
-        addInlineActions(form, save, cancel);
+        draftWarning = addInlineActions(form, save, cancel);
         refreshToolbar();
     }
 
@@ -79,6 +82,11 @@ final class NotePanelChrome {
         if (stage == null || body.isDisabled()) return;
         stage.setKeyboardFocus(body);
         revealEditor(form);
+    }
+
+    void showBlockedDraft() {
+        draftWarning.setText("Save or discard this draft first.");
+        focusDraft();
     }
 
     void focusReload() {
@@ -152,16 +160,26 @@ final class NotePanelChrome {
     }
 
     /** Keep textbox actions inside its scrolling row, not in the notes header. */
-    static void addInlineActions(final Table row, final Button... actions) {
+    static Label addInlineActions(final Table row, final Button... actions) {
         final Table strip = new Table(row.getSkin());
         strip.left();
         for (final Button action : actions) {
             strip.add(action).minSize(48);
         }
+        // Keep the warning in the same visible row as the two ways to resolve it.
+        final Label.LabelStyle style = new Label.LabelStyle(row.getSkin().get(Label.LabelStyle.class));
+        style.fontColor = new Color(1f, .8f, .34f, 1f);
+        final Label warning = new Label("", style);
+        warning.setName("quest-note-warning");
+        warning.setTouchable(Touchable.disabled);
+        warning.setWrap(true);
+        strip.add(warning).growX().minWidth(0).padLeft(6);
         row.add(strip).growX().minWidth(0).row();
+        return warning;
     }
 
     void status(final String text) {
+        draftWarning.setText("");
         statusSlot.setActor(text.isEmpty() ? null : status);
         detail.invalidateHierarchy();
     }

@@ -635,6 +635,25 @@ class ChecklistTreeViewSpec extends Specification {
         actors(view).any { it instanceof Label && it.text.toString() == guidance }
         intents.empty
 
+        when:
+        pane.setSize(640, 260)
+        pane.validate()
+        stage.act(0f)
+        pane.layout()
+
+        then:
+        if (mode != 'delete') {
+            def warning = view.findActor('quest-note-warning')
+            def cancel = view.findActor('Cancel')
+            assert warning.text.toString() == guidance
+            assert warning.parent.is(cancel.parent)
+            assert warning.x >= cancel.right
+            assert warning.style.fontColor.r > warning.style.fontColor.b
+            assert warning.touchable == Touchable.disabled
+            def bottomY = warning.localToStageCoordinates(new Vector2()).y
+            assert bottomY >= 0 && bottomY + warning.height <= pane.height
+        }
+
         cleanup:
         scope?.dispose()
         stage?.dispose()
