@@ -249,7 +249,7 @@ final class ChecklistGoalView extends Table {
                 }
                 expanded = !expanded; rebuild();
             });
-            toggle.getLabel().setWrap(true);
+            ChecklistRowChrome.flattenTitle(toggle, getSkin());
             add(toggle).growX().minWidth(0).minHeight(48);
             count = new Label("", getSkin()); add(count).padLeft(12).row();
             if (expanded) add(members(retainedRows)).colspan(2).growX().minWidth(0).padLeft(12).row();
@@ -295,7 +295,7 @@ final class ChecklistGoalView extends Table {
                             rebuild();
                         });
                 branchHeaders.put(branch,header);
-                header.getLabel().setWrap(true);
+                ChecklistRowChrome.flattenTitle(header, getSkin());
                 body.add(header).growX().minWidth(0).minHeight(48).padTop(4).row();
                 if (open) {
                     final Table nested = new Table(getSkin());
