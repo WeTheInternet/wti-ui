@@ -498,6 +498,8 @@ final class ChecklistNoteRow extends Table {
                         panel.add(edit).growX().minWidth(0).minHeight(80).row();
                     } else {
                         noteSlot.setActor(edit).minHeight(80);
+                        // Cell replacement appends the field after its actions in Tab order.
+                        if (chrome!=null) edit.setZIndex(0);
                         installEditorKeys();
                     }
                 }
@@ -532,12 +534,13 @@ final class ChecklistNoteRow extends Table {
                 }
                 if(!delete&&claimMenu!=null){
                     if (chrome==null) panel.add(label("Ctrl+Enter: Done  |  Esc: Cancel")).growX().minWidth(0).row();
+                    noteSlot.getTable().invalidateHierarchy();
                     if(getStage()!=null) {
                         edit.setDisabled(false);
                         getStage().setKeyboardFocus(edit);
                         edit.setCursorPosition(edit.getText().length());
+                        if (chrome!=null) NotePanelChrome.revealEditor(noteSlot.getTable());
                     }
-                    noteSlot.getTable().invalidateHierarchy();
                 }
                 panel.invalidateHierarchy();
             }

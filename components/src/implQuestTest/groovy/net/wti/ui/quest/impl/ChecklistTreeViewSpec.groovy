@@ -1,10 +1,19 @@
 package net.wti.ui.quest.impl
 
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.Graphics
+import com.badlogic.gdx.Input
+import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.TextureRegion
+import com.badlogic.gdx.math.Vector2
 import com.badlogic.gdx.scenes.scene2d.Group
+import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.ui.*
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable
+import com.badlogic.gdx.utils.viewport.ScreenViewport
 import net.wti.quest.api.ChecklistSnapshot
 import net.wti.quest.api.QuestStatus
 import spock.lang.Specification
@@ -365,6 +374,173 @@ class ChecklistTreeViewSpec extends Specification {
         then:
         1 * notes.load('packing', 'authored-water-slot', _)
         0 * notes._
+        intents.empty
+    }
+
+    def 'editing the fourth saved note keeps actions beside its draft through resize, scroll and cancelled deletion'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        Gdx.graphics = Stub(Graphics) { getWidth() >> 800; getHeight() >> 480 }
+        def viewport = new ScreenViewport() {
+            @Override void update(int width, int height, boolean center) {
+                setWorldSize(width, height)
+                setScreenBounds(0, 0, width, height)
+            }
+        }
+        def stage = new Stage(viewport, Stub(Batch))
+        def scope = new net.wti.ui.controls.focus.KeyboardFocusScope(stage)
+        def label = skin.get(Label.LabelStyle)
+        skin.add('default', new TextField.TextFieldStyle(label.font, Color.WHITE, null, null, null))
+        skin.add('lifequest-note-tooltip', new TextTooltip.TextTooltipStyle(label, null))
+        NoteToolbarIcon.Kind.values().each { kind ->
+            skin.add('lifequest-note-toolbar-' + kind.name(), new TextureRegionDrawable())
+        }
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def child = new ChecklistSnapshot.Entry('child', 'live-child', 'Child', null,
+                1, null, false, false, 'child-member')
+        view.setGoal('packing', new ChecklistSnapshot(snapshot('packing').root, [child], true))
+        def pane = new ScrollPane(view, skin)
+        pane.setScrollingDisabled(true, false)
+        pane.setSize(800, 220)
+        stage.addActor(pane)
+        def open = view.findActor('open:task:child')
+        stage.setKeyboardFocus(open)
+
+        when:
+        open.fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('packing', 'child-member', _) >> { root, member, done ->
+            def saved = (1..16).collect { new ChecklistTreeView.NoteItem("n$it", it, "Saved $it") }
+            done.accept(new ChecklistTreeView.NoteResult(16L, saved, null))
+        }
+
+        when:
+        def fourth = view.findActor('quest-saved-note:n4')
+        stage.setKeyboardFocus(fourth)
+        pane.validate()
+        pane.scrollY = view.height - fourth.localToAscendantCoordinates(view, new Vector2()).y - pane.height
+        pane.updateVisualScroll()
+        pane.layout()
+        assert Math.abs(fourth.localToStageCoordinates(new Vector2()).y) <= 1
+        stage.keyDown(Input.Keys.F2)
+        stage.keyUp(Input.Keys.F2)
+        def edit = view.findActor('quest-note-edit')
+        edit.text = 'Unsent fourth draft'
+        def actions = ['Save', 'Cancel', 'Delete note'].collect { view.findActor(it) }
+
+        then:
+        stage.keyboardFocus.is(edit)
+        [800, 640].each { width ->
+            pane.setSize(width, 220)
+            pane.validate()
+            pane.layout()
+            assert pane.getScrollY() > 0
+            def top = edit.localToStageCoordinates(new Vector2(0, edit.height)).y
+            def bottom = edit.localToStageCoordinates(new Vector2()).y
+            def positions = actions.collect { it.localToStageCoordinates(new Vector2()) }
+            assert top <= pane.height
+            assert positions.indices.every { i ->
+                positions[i].y >= 0 && positions[i].y + actions[i].height <= bottom
+            }
+            assert positions[0].x + actions[0].width <= positions[1].x
+            assert positions[1].x + actions[1].width <= positions[2].x
+            assert actions.every { it.width >= 36 && it.height >= 36 }
+        }
+
+        when:
+        stage.keyDown(Input.Keys.F8)
+        stage.keyUp(Input.Keys.F8)
+        assert stage.keyboardFocus.text.toString() == 'Delete note'
+        stage.keyDown(Input.Keys.ESCAPE)
+        stage.keyUp(Input.Keys.ESCAPE)
+        pane.validate()
+        pane.layout()
+
+        then:
+        stage.keyboardFocus.is(edit)
+        !edit.disabled && edit.text == 'Unsent fourth draft'
+        view.findActor('Save').localToStageCoordinates(new Vector2()).y >= 0
+        0 * notes._
+
+        when:
+        stage.keyDown(Input.Keys.TAB)
+        stage.keyUp(Input.Keys.TAB)
+
+        then:
+        stage.keyboardFocus.name == 'Save'
+
+        when:
+        view.findActor('Cancel').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        view.findActor('quest-note-edit') == null
+        view.findActor('quest-saved-note:n4').is(fourth)
+        fourth.text.toString() == 'Saved 4'
+        stage.keyboardFocus.is(fourth)
+        intents.empty
+        0 * notes._
+
+        when:
+        stage.setKeyboardFocus(view.findActor('quest-saved-note:n1'))
+        stage.keyDown(Input.Keys.SHIFT_LEFT)
+        stage.keyDown(Input.Keys.TAB)
+        stage.keyUp(Input.Keys.TAB)
+        stage.keyUp(Input.Keys.SHIFT_LEFT)
+
+        then:
+        stage.keyboardFocus.name == 'Reload notes'
+
+        cleanup:
+        scope?.dispose()
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+    }
+
+    def 'an offered child Add shares the expanded heading and reserves its slot during drafting'() {
+        given:
+        view.setGoal('a', snapshot('a'))
+        view.setGoal('history', snapshot('history', false, false))
+        view.setSize(640, 800)
+        def add = new TextButton('+ Subquest', skin)
+        def buttons = { actors(view).findAll { it instanceof TextButton && it.text.toString() == '+ Subquest' } }
+        def count = { actors(view.children.first()).find { it instanceof Label && it.text.toString() == '0/1' } }
+        def center = { actor -> actor.localToStageCoordinates(new Vector2(actor.width, actor.height).scl(0.5f)) }
+
+        expect:
+        buttons().empty
+
+        when:
+        view.setGoalAuthoring('a', add, null)
+        view.validate()
+        def before = center(count())
+        def titleWidth = view.findActor('goal:a').width
+
+        then:
+        buttons() == [add]
+        Math.abs(center(add).y - before.y) <= 1
+        center(add).x > before.x
+        add.width >= 140 && add.height >= 48
+
+        when:
+        view.findActor('goal:a').fire(new ChangeListener.ChangeEvent())
+
+        then:
+        !view.isExpanded('a')
+        buttons() == [add]
+
+        when:
+        def draft = new Label('New child', skin)
+        view.setGoalAuthoring('a', null, draft)
+        view.validate()
+
+        then:
+        buttons().empty
+        draft.isDescendantOf(view)
+        view.isExpanded('a')
+        center(count()).epsilonEquals(before, 1f)
+        view.findActor('goal:a').width == titleWidth
         intents.empty
     }
 

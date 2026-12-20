@@ -1,16 +1,18 @@
 package net.wti.ui.quest.impl;
 
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextArea;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import net.wti.ui.api.GlyphConstants;
 
 /** Compact presentation only. The composer owns the draft, transport, and acknowledgement. */
 final class NotePanelChrome {
@@ -33,7 +35,7 @@ final class NotePanelChrome {
         final Table strip=new Table(skin);
         // The host currently presents an LTR interface and exposes no layout direction.
         strip.left().padLeft(12);
-        unfold=icon(skin,GlyphConstants.GLYPH_EXPAND,"Add note","note-pane-add",()->{
+        unfold=icon(skin,"+ Note","Add note","note-pane-add",()->{
             showForm(true);controls.run();
         });
         reload=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.RELOAD,"Reload notes",refresh);
@@ -41,7 +43,7 @@ final class NotePanelChrome {
         cancel=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.CANCEL,"Cancel",cancelDraft);
         closePanel=NoteToolbarIcon.create(skin,NoteToolbarIcon.Kind.CANCEL,"Close subquest",close);
         strip.add(closePanel).minSize(48);
-        strip.add(unfold).minSize(48);
+        strip.add(unfold).size(96,48);
         strip.add(reload).minSize(48);
         detail.add(strip).growX().minWidth(0).row();
         formSlot=detail.add((Table)null).growX().minWidth(0);detail.row();
@@ -60,7 +62,11 @@ final class NotePanelChrome {
         formSlot.setActor(value ? form : null);
         refreshToolbar();
         detail.invalidateHierarchy();
-        if (value && stage!=null) stage.setKeyboardFocus(body);
+        if (value && stage!=null) {
+            form.setZIndex(1);
+            stage.setKeyboardFocus(body);
+            revealEditor(form);
+        }
     }
 
     void focusAdd() {
@@ -77,6 +83,19 @@ final class NotePanelChrome {
             this.editing=editing;
             refreshToolbar();
         }
+    }
+
+    // Focus reveals the field alone. Include its actions when both fit in the viewport.
+    static void revealEditor(Actor editor) {
+        final ScrollPane pane=editor.firstAscendant(ScrollPane.class);
+        if (pane==null) return;
+        pane.validate();
+        final Actor content=pane.getActor();
+        if (content==null || !editor.isDescendantOf(content) || editor.getHeight()>pane.getScrollHeight()) return;
+        // Scene2D coordinates start at the bottom, while scrollY starts at the top.
+        final float bottom=content.getHeight()-editor.localToAscendantCoordinates(content,new Vector2()).y;
+        pane.setScrollY(MathUtils.clamp(pane.getScrollY(),bottom-pane.getScrollHeight(),bottom-editor.getHeight()));
+        pane.updateVisualScroll();
     }
 
     private void refreshToolbar() {
