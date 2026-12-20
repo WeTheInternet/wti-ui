@@ -790,6 +790,88 @@ class ChecklistTreeViewSpec extends Specification {
         Gdx.graphics = previousGraphics
     }
 
+    def 'waiting nested rows open their own notes and retain the draft across renames'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        stage.addActor(view)
+        def rows = { String name ->
+            def parent = new ChecklistSnapshot.Entry('a1', 'p', 'Parent', null, 1, null, false, false, 'one', 0, true)
+            def nested = new ChecklistSnapshot.Entry('a2', 'n', name, null, 1, null, false, false, 'one/two', 1, true)
+            def leaf = new ChecklistSnapshot.Entry('a3', 'l', 'Leaf', null, 1, null, false, false, 'one/two/three', 2, false)
+            new ChecklistSnapshot(snapshot('a').root, [parent, nested, leaf], true)
+        }
+        view.setGoal('a', rows('Nested'))
+        def title = view.findActor('open:task:a2')
+
+        when:
+        title.fire(new ChangeListener.ChangeEvent())
+
+        then:
+        1 * notes.load('a', 'one/two', _) >> { root, member, done ->
+            done.accept(new ChecklistTreeView.NoteResult(0L, [], null))
+        }
+        !title.disabled
+        view.findActor('task:a2').disabled
+        !view.findActor('task:a3').disabled
+
+        when:
+        view.findActor('note-pane-add').fire(new ChangeListener.ChangeEvent())
+        def draft = view.findActor('quest-note-text')
+        draft.text = 'Do not lose me'
+        view.setGoal('a', rows('Renamed'))
+
+        then:
+        view.findActor('open:task:a2').is(title)
+        title.text.toString() == 'Renamed'
+        view.findActor('quest-note-text').is(draft)
+        draft.text == 'Do not lose me'
+        intents.empty
+
+        cleanup:
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+    }
+
+    def 'paired title and add buttons stay aligned with a single action at #width px'() {
+        given:
+        view = new ChecklistTreeView(skin, { key -> intents << key }, null, true)
+        view.setGoal('a', snapshot('a'))
+        view.setSize(width, 580)
+        def pair = { ->
+            def holder = new Table(skin)
+            holder.add(new TextButton('Edit', skin)).size(48)
+            holder.add(new TextButton('+', skin)).size(48)
+            holder
+        }
+        def header = pair()
+        def child = pair()
+        def right = { actor -> actor.localToStageCoordinates(new Vector2(actor.width, 0)).x }
+
+        when:
+        view.setGoalAuthoring('a', header, null)
+        view.setGoalAuthoring('a', 'a-child', child, null)
+        view.validate()
+
+        then:
+        header.width == 96 && child.width == 96
+        Math.abs(right(header) - right(child)) <= 1
+
+        when:
+        def single = new TextButton('+', skin)
+        view.setGoalAuthoring('a', 'a-child', single, null)
+        view.validate()
+
+        then:
+        single.width == 48
+        Math.abs(right(header) - right(single)) <= 1
+
+        where:
+        width << [640, 800]
+    }
+
     def 'a member Add has its own slot and draft independent of notes or parent completion'() {
         given:
         view = new ChecklistTreeView(skin, { key -> intents << key }, null, true)

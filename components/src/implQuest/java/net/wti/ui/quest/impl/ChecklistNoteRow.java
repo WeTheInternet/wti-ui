@@ -134,7 +134,8 @@ final class ChecklistNoteRow extends Table {
         if (childAdd == null) return;
         if (childAdd.getActor() == add && childDraft.getActor() == draft) return;
         final boolean reserved = add != null || draft != null;
-        childAdd.setActor(add).size(reserved ? 48 : 0).padRight(reserved ? 4 : 0);
+        childAdd.setActor(add).width(reserved ? ChecklistRowChrome.ACTION_WIDTH : Value.zero)
+                .height(reserved ? 48 : 0).padRight(reserved ? 4 : 0);
         childDraft.setActor(draft);
         invalidateHierarchy();
     }

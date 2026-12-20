@@ -25,7 +25,8 @@ class ChecklistRowChromeSpec extends Specification {
         flat.checked == null
         flat.disabled != null && !flat.disabled.is(disabled)
         flat.fontColor == Color.WHITE
-        flat.disabledFontColor == Color.LIGHT_GRAY
+        flat.disabledFontColor == Color.WHITE
+        regular.disabledFontColor == Color.LIGHT_GRAY
         flat.over.is(raised)
         flat.focused.is(raised)
         flat.down.is(pressed)

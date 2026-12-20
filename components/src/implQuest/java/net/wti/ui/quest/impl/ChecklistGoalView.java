@@ -278,7 +278,7 @@ final class ChecklistGoalView extends Table {
 
     private void addAuthoringSlot(final Table row) {
         if (authoringAdd != null || authoringDraft != null) {
-            row.add(authoringAdd).size(48).padRight(4).top();
+            row.add(authoringAdd).width(ChecklistRowChrome.ACTION_WIDTH).height(48).padRight(4).top();
         }
     }
 

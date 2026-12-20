@@ -14,11 +14,12 @@ import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 
 /// Skin-owned note icons render independently of the selected font's glyph coverage.
-final class NoteToolbarIcon {
-    enum Kind { PENCIL, SAVE, CANCEL, TRASH, RELOAD }
+public final class NoteToolbarIcon {
+    public enum Kind { PENCIL, SAVE, CANCEL, TRASH, RELOAD }
     private NoteToolbarIcon() {}
 
-    static ImageButton create(Skin skin, Kind kind, String description, Runnable activate) {
+    /// Create a focusable editor action using the shared skin on the render thread.
+    public static ImageButton create(Skin skin, Kind kind, String description, Runnable activate) {
         final String key = "lifequest-note-toolbar-" + kind.name();
         final String disabledKey = key + "-disabled";
         TextureRegionDrawable icon = skin.optional(key, TextureRegionDrawable.class);
