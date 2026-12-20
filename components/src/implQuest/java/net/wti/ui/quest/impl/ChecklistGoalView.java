@@ -43,6 +43,7 @@ final class ChecklistGoalView extends Table {
     private ChecklistSnapshot snapshot;
     private List<String> shape;
     private TextButton toggle, retry;
+    private Actor authoringAdd, authoringDraft;
     private Label count, placeholder;
     private Cell<?> retryCell;
     private boolean expanded = true, pending, loading, retryShown;
@@ -90,6 +91,16 @@ final class ChecklistGoalView extends Table {
                 row.dismissForSwitch(); // Keep a note draft or write that began during completion.
             }
         }
+    }
+
+    void setAuthoring(final Actor add, final Actor draft) {
+        if (authoringAdd == add && authoringDraft == draft) {
+            return;
+        }
+        authoringAdd = add;
+        authoringDraft = draft;
+        layoutPreservingFocus(retainMatchingRows(snapshot));
+        updateState();
     }
 
     private void clearRequestedFold() {
@@ -218,10 +229,20 @@ final class ChecklistGoalView extends Table {
             placeholder = new Label("", getSkin()); placeholder.setWrap(true);
             add(placeholder).growX().minWidth(0).minHeight(48).row();
         } else if (snapshot.getChildren().isEmpty()) {
-            add(task(snapshot.getRoot(),false,retainedRows)).growX().minWidth(0).minHeight(48).row();
+            add(task(snapshot.getRoot(),false,retainedRows)).growX().minWidth(0).minHeight(48);
+            if (authoringAdd != null) {
+                add(authoringAdd).minSize(36);
+            }
+            row();
+            if (authoringDraft != null) {
+                add(authoringDraft).colspan(2).growX().minWidth(0).padLeft(12).row();
+            }
         } else {
             toggle = button("", "goal:" + snapshot.getRoot().getDefinitionKey(), () -> {
                 if (expanded) {
+                    if (authoringDraft != null) {
+                        return;
+                    }
                     for (final ChecklistNoteRow row : actionRows.values()) if (!row.mayLeave()) return;
                 }
                 expanded = !expanded; rebuild();
@@ -285,6 +306,11 @@ final class ChecklistGoalView extends Table {
                 }
             }
             i = end;
+        }
+        if (authoringDraft != null) {
+            body.add(authoringDraft).growX().minWidth(0).padTop(4).row();
+        } else if (authoringAdd != null) {
+            body.add(authoringAdd).minSize(36).left().padTop(4).row();
         }
         return body;
     }

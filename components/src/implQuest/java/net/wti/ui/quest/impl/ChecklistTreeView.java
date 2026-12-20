@@ -116,6 +116,14 @@ public final class ChecklistTreeView extends Table {
         goal.setSnapshot(snapshot);
     }
 
+    /** Attaches host-owned authoring actors to a goal, without defining any write behavior. */
+    public void setGoalAuthoring(final String identity, final Actor add, final Actor draft) {
+        final ChecklistGoalView goal = goals.get(identity);
+        if (goal != null) {
+            goal.setAuthoring(add, draft);
+        }
+    }
+
     public void setPending(final String identity, final boolean pending) {
         final ChecklistGoalView goal = goals.get(identity);
         if (goal != null) { goal.setPending(pending); }
