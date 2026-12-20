@@ -556,10 +556,12 @@ class ChecklistTreeViewSpec extends Specification {
 
         when:
         view.setGoalAuthoring('a', 'leaf', null, draft)
+        view.findActor('task:leaf').fire(new ChangeListener.ChangeEvent())
         view.findActor('goal:a').fire(new ChangeListener.ChangeEvent())
         then:
         view.isExpanded('a')
         draft.isDescendantOf(view)
+        view.findActor('task:leaf').disabled
         !deeper.isDescendantOf(view)
         add.isDescendantOf(view)
         intents.empty
@@ -570,6 +572,24 @@ class ChecklistTreeViewSpec extends Specification {
         then:
         !draft.isDescendantOf(view)
         !add.isDescendantOf(view)
+        !view.findActor('task:leaf').disabled
+    }
+
+    def 'completion of the last child cannot silently close a root draft'() {
+        given:
+        view.setGoal('a', snapshot('a'))
+        def draft = new Label('Keep me', skin)
+        when:
+        view.setGoalAuthoring('a', null, draft)
+        checkbox('a').fire(new ChangeListener.ChangeEvent())
+        then:
+        intents.empty
+        checkbox('a').disabled
+        draft.isDescendantOf(view)
+        when:
+        view.setGoalAuthoring('a', null, null)
+        then:
+        !checkbox('a').disabled
     }
 
     def 'an offered child Add shares the expanded heading and reserves its slot during drafting'() {

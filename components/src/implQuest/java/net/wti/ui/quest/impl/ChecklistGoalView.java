@@ -110,9 +110,10 @@ final class ChecklistGoalView extends Table {
     void setMemberAuthoring(final String key, final Actor add, final Actor draft) {
         if (memberAdds.get(key) == add && memberDrafts.get(key) == draft) return;
         if (add == null) memberAdds.remove(key); else memberAdds.put(key, add);
-        if (draft == null) memberDrafts.remove(key); else memberDrafts.put(key, draft);
+        final Actor previousDraft = draft == null ? memberDrafts.remove(key) : memberDrafts.put(key, draft);
         final ChecklistNoteRow row = actionRows.get(key);
         if (row != null) row.authoring(add, draft);
+        if (previousDraft != draft) updateState();
     }
 
     private void clearRequestedFold() {
@@ -409,6 +410,9 @@ final class ChecklistGoalView extends Table {
     }
 
     private void updateState() {
+        // Completing the edited row (or the last sibling of a root draft) would
+        // retire its Add capability and discard the unsubmitted title.
+        final boolean drafting = authoringDraft != null || !memberDrafts.isEmpty();
         if (placeholder != null) placeholder.setText(error == null ? "Loading goal..." : "Goal unavailable");
         if (snapshot != null) {
             if (toggle != null) {
@@ -435,7 +439,7 @@ final class ChecklistGoalView extends Table {
                 else actions.title(title);
                 box.setChecked(entry.isComplete());
                 final boolean active = entry.getStatus() == null || entry.getStatus() == QuestStatus.ACTIVE;
-                box.setDisabled(loading || complete == null || pending || entry.isComplete()
+                box.setDisabled(drafting || loading || complete == null || pending || entry.isComplete()
                         || entry.isWaitingForChildren() || entry.getLiveKey() == null || !(entry.canComplete() || snapshot.canStart() && active));
             }
             if (retry != null) {
@@ -443,7 +447,7 @@ final class ChecklistGoalView extends Table {
                 if (visible != retryShown) {
                     retryShown = visible; retry.setVisible(visible); retryCell.height(visible ? 48 : 0); invalidateHierarchy();
                 }
-                retry.setDisabled(!visible || loading || pending || complete == null);
+                retry.setDisabled(!visible || drafting || loading || pending || complete == null);
             }
         }
         status.setText(error != null ? error : pending ? "Saving..." : loading && snapshot != null ? "Refreshing..." : "");
