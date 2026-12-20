@@ -57,6 +57,7 @@ final class ChecklistNoteRow extends Table {
             checkbox.setText("");
             targets.add(checkbox).minSize(48).fill();
             title = button("", this::openEligibleItem);
+            ChecklistRowChrome.flattenTitle(title, skin);
             title.setName("open:" + checkbox.getName());
             title.setDisabled(!canOpen());
             title.getLabel().setAlignment(com.badlogic.gdx.utils.Align.left);
