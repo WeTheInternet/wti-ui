@@ -620,6 +620,13 @@ final class ChecklistNoteRow extends Table {
                 form(false);
             }
             void installEditorKeys() {
+                edit.addListener(new ChangeListener() {
+                    @Override public void changed(ChangeEvent event, Actor actor) {
+                        if (editWarning != null && !hasUncommittedEdit()) {
+                            editWarning.setText("");
+                        }
+                    }
+                });
                 edit.addCaptureListener(new InputListener() {
                     @Override public boolean keyDown(InputEvent event, int key) {
                         if (key == Input.Keys.ESCAPE) {

@@ -102,6 +102,9 @@ final class NotePanelChrome {
     }
 
     void apply(boolean blocked, boolean canAdd, boolean canSubmit, boolean pending, boolean editing) {
+        if (body.getText().isEmpty()) {
+            draftWarning.setText("");
+        }
         unfold.setDisabled(blocked || !canAdd || formSlot.getActor()!=null);
         reload.setDisabled(blocked);
         save.setDisabled(!canSubmit);

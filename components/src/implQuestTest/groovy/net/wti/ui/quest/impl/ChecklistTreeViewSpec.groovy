@@ -649,10 +649,21 @@ class ChecklistTreeViewSpec extends Specification {
             assert warning.parent.is(cancel.parent)
             assert warning.x >= cancel.right
             assert warning.style.fontColor.r > warning.style.fontColor.b
-            assert warning.touchable == Touchable.disabled
+            assert warning.getTouchable() == Touchable.disabled
             def bottomY = warning.localToStageCoordinates(new Vector2()).y
             assert bottomY >= 0 && bottomY + warning.height <= pane.height
         }
+
+        when: 'the user restores the original text'
+        if (mode != 'delete') {
+            editor.text = mode == 'new' ? '' : 'Saved 1'
+            editor.fire(new ChangeListener.ChangeEvent())
+        }
+
+        then:
+        mode == 'delete' || view.findActor('quest-note-warning').text.toString().isEmpty()
+        stage.keyboardFocus.is(focus)
+        0 * notes._
 
         cleanup:
         scope?.dispose()
