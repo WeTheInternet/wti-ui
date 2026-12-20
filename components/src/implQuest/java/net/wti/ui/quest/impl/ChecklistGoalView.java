@@ -43,7 +43,8 @@ final class ChecklistGoalView extends Table {
     private ChecklistSnapshot snapshot;
     private List<String> shape;
     private TextButton toggle, retry;
-    private Actor authoringAdd, authoringDraft;
+    private Actor authoringAdd, authoringDraft, memberAccessory;
+    private String accessoryMember;
     private Label count, placeholder;
     private Cell<?> retryCell;
     private boolean expanded = true, pending, loading, retryShown;
@@ -99,6 +100,16 @@ final class ChecklistGoalView extends Table {
         }
         authoringAdd = add;
         authoringDraft = draft;
+        layoutPreservingFocus(retainMatchingRows(snapshot));
+        updateState();
+    }
+
+    void setMemberAccessory(final String member, final Actor accessory) {
+        if (Objects.equals(accessoryMember, member) && memberAccessory == accessory) {
+            return;
+        }
+        accessoryMember = member;
+        memberAccessory = accessory;
         layoutPreservingFocus(retainMatchingRows(snapshot));
         updateState();
     }
@@ -268,7 +279,7 @@ final class ChecklistGoalView extends Table {
             final String prefix = prefix(first.getTitle());
             final int end=branchEnd(children,i);
             if (end == i + 1) {
-                body.add(task(first,false,retainedRows)).growX().minWidth(0).minHeight(48).padTop(4).row();
+                body.add(withAccessory(first, task(first, false, retainedRows))).growX().minWidth(0).minHeight(48).padTop(4).row();
             } else {
                 // Contiguous legacy "Parent: item" labels become display branches in source order.
                 // This neither edits definitions nor invents nested progress/assignment identities.
@@ -299,7 +310,7 @@ final class ChecklistGoalView extends Table {
                     final Table nested = new Table(getSkin());
                     for (int j = i; j < end; j++) {
                         final ChecklistSnapshot.Entry entry = children.get(j);
-                        nested.add(task(entry,true,retainedRows))
+                        nested.add(withAccessory(entry, task(entry, true, retainedRows)))
                                 .growX().minWidth(0).minHeight(48).padTop(4).row();
                     }
                     body.add(nested).growX().minWidth(0).padLeft(20).row();
@@ -313,6 +324,16 @@ final class ChecklistGoalView extends Table {
             body.add(authoringAdd).minSize(36).left().padTop(4).row();
         }
         return body;
+    }
+
+    private Actor withAccessory(final ChecklistSnapshot.Entry member, final Actor body) {
+        if (memberAccessory == null || accessoryMember == null || !accessoryMember.equals(member.getMemberId())) {
+            return body;
+        }
+        final Table slot = new Table(getSkin());
+        slot.add(body).growX().minWidth(0).row();
+        slot.add(memberAccessory).growX().minWidth(0).padLeft(18).row();
+        return slot;
     }
 
     private static int branchEnd(final List<ChecklistSnapshot.Entry> children, int start) {

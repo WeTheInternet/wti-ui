@@ -124,6 +124,14 @@ public final class ChecklistTreeView extends Table {
         }
     }
 
+    /** Renders a host-owned accessory only beneath the matching stable checklist member. */
+    public void setMemberAccessory(final String identity, final String member, final Actor accessory) {
+        final ChecklistGoalView goal = goals.get(identity);
+        if (goal != null) {
+            goal.setMemberAccessory(member, accessory);
+        }
+    }
+
     public void setPending(final String identity, final boolean pending) {
         final ChecklistGoalView goal = goals.get(identity);
         if (goal != null) { goal.setPending(pending); }
