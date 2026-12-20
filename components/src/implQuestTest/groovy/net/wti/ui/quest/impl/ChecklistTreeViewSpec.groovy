@@ -43,6 +43,27 @@ class ChecklistTreeViewSpec extends Specification {
     static java.util.List actors(Group group) { group.children.toList().collectMany { [it] + (it instanceof Group ? actors(it) : []) } }
     CheckBox checkbox(String key) { actors(view).find { it instanceof CheckBox && it.name == 'task:' + key + '-child' } }
 
+    def 'compact notes toolbar keeps a small leading gap and 48-unit controls'() {
+        given:
+        def labelStyle = skin.get(Label.LabelStyle)
+        skin.add('lifequest-note-tooltip', new TextTooltip.TextTooltipStyle(labelStyle, null))
+        skin.add('default', new TextField.TextFieldStyle(labelStyle.font, com.badlogic.gdx.graphics.Color.WHITE, null, null, null))
+        NoteToolbarIcon.Kind.values().each { kind ->
+            skin.add('lifequest-note-toolbar-' + kind.name(), new com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable())
+        }
+        def detail = new Table(skin)
+        def body = new TextArea('', skin)
+        new NotePanelChrome(detail, body, new Label('', skin), {}, {}, {}, {}, {})
+        def toolbar = detail.cells.first().actor as Table
+
+        expect:
+        toolbar.padLeft == 4f
+        ['note-pane-add', 'Reload notes', 'Close subquest'].every { label ->
+            def cell = toolbar.cells.find { it.actor?.name == label }
+            cell && cell.minWidth == 48f && cell.minHeight == 48f
+        }
+    }
+
     def 'saving failure and acknowledgment update the same visible task actors'() {
         given:
         skin.get(CheckBox.CheckBoxStyle).fontColor = com.badlogic.gdx.graphics.Color.WHITE

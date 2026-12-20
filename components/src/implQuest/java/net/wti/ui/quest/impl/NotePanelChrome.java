@@ -34,7 +34,7 @@ final class NotePanelChrome {
         form=new Table(skin);
         final Table strip=new Table(skin);
         // The host currently presents an LTR interface and exposes no layout direction.
-        strip.left().padLeft(12);
+        strip.left().padLeft(4);
         unfold=icon(skin,GlyphConstants.GLYPH_EXPAND,"Add note","note-pane-add",()->{
             showForm(true);controls.run();
         });
