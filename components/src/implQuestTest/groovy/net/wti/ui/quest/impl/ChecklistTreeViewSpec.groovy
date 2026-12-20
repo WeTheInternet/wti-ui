@@ -522,6 +522,57 @@ class ChecklistTreeViewSpec extends Specification {
         Gdx.graphics = previousGraphics
     }
 
+    def 'a blocked switch keeps the new note and its recovery action until reload'() {
+        given:
+        def previousGraphics = Gdx.graphics
+        def stage = noteStage()
+        def notes = Mock(ChecklistTreeView.Notes)
+        view = new ChecklistTreeView(skin, { key -> intents << key }, notes, true)
+        def rows = ['one', 'two'].collect { id ->
+            new ChecklistSnapshot.Entry(id, 'live-' + id, id, null, 1, null, false, false, id)
+        }
+        view.setGoal('g', new ChecklistSnapshot(snapshot('g').root, rows, true))
+        stage.addActor(view)
+        def click = { name -> view.findActor(name).fire(new ChangeListener.ChangeEvent()) }
+        def list = new ChecklistTreeView.NoteResult(1L, [new ChecklistTreeView.NoteItem('a', 1L, 'Saved')], null)
+        def message = 'List changed. Reload notes.'
+
+        when:
+        click('open:task:one')
+        click('note-pane-add')
+        def input = view.findActor('quest-note-text')
+        input.text = 'My draft'
+        input.fire(new ChangeListener.ChangeEvent())
+        click('Save')
+        click('open:task:two')
+
+        then:
+        1 * notes.load('g', 'one', _) >> { root, member, done -> done.accept(list) }
+        1 * notes.append('g', 'one', 1L, _, 'My draft', _) >> { root, member, rev, id, text, done ->
+            done.accept(new ChecklistTreeView.NoteResult(-409L, [], message))
+        }
+        1 * notes.switchBlocked()
+        stage.keyboardFocus.name == 'Reload notes'
+        view.findActor('quest-note-status').text.toString() == message
+        input.disabled && input.text == 'My draft'
+
+        when:
+        click('Reload notes')
+        click('quest-saved-note:a')
+        input.text = ''
+        click('quest-saved-note:a')
+
+        then:
+        1 * notes.load('g', 'one', _) >> { root, member, done -> done.accept(list) }
+        1 * notes.switchBlocked()
+        stage.keyboardFocus.name == 'quest-note-edit'
+        view.findActor('quest-note-status') == null
+
+        cleanup:
+        stage?.dispose()
+        Gdx.graphics = previousGraphics
+    }
+
     def 'blocked switch to #destination keeps #mode focus visible in a short board'() {
         given:
         def previousGraphics = Gdx.graphics

@@ -345,7 +345,9 @@ final class ChecklistNoteRow extends Table {
             if (canClose()) return true;
             final boolean restore = switching && chrome != null && !loading;
             if (restore) notes.switchBlocked();
-            if (restore && active != null) {
+            if (needsReload) {
+                if (restore) chrome.focusReload();
+            } else if (restore && active != null) {
                 active.revealBlockedEdit();
             } else {
                 setStatus(loading && !readingNotes ? "Waiting for save…" : "Save or discard this draft first.");
@@ -503,7 +505,11 @@ final class ChecklistNoteRow extends Table {
             }
             boolean recoveryBlocksNewMutation() {
                 if (!needsReload) return false;
-                setStatus("Reload notes before making changes.");
+                if (status.getText().length() == 0) setStatus("Reload notes before making changes.");
+                if (chrome != null && !loading) {
+                    notes.switchBlocked();
+                    chrome.focusReload();
+                }
                 return true;
             }
             void beginEdit() {
@@ -512,7 +518,10 @@ final class ChecklistNoteRow extends Table {
                 if (loading || active == this || (active != null && chrome == null)) return;
                 if (chrome != null && !mayLeave(true)) return;
                 if (active != null) active.cancel();
-                if (chrome != null && chrome.isAdding()) chrome.showForm(false);
+                if (chrome != null && chrome.isAdding()) {
+                    chrome.showForm(false);
+                    setStatus("");
+                }
                 active=this;controls();form(false);
             }
             private void revealBlockedEdit() {

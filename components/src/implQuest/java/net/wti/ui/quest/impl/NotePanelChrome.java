@@ -81,6 +81,13 @@ final class NotePanelChrome {
         revealEditor(form);
     }
 
+    void focusReload() {
+        final Stage stage = reload.getStage();
+        if (stage == null || reload.isDisabled()) return;
+        stage.setKeyboardFocus(reload);
+        revealEditor(reload);
+    }
+
     void focusAdd() {
         final Stage stage=unfold.getStage();
         if (stage!=null && !unfold.isDisabled()) stage.setKeyboardFocus(unfold);
